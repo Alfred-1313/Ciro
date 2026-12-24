@@ -52,6 +52,17 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $err = $t['menuEmojiInvalid'];
             }
         }
+        if ($err === null && $alias === 'sb') {
+            $supMode = (string) ($_POST['sup_mode'] ?? 'dept');
+            $supPvRaw = (string) ($_POST['sup_pv_id'] ?? '');
+            $supPvNorm = support_pv_username_normalize($supPvRaw);
+            if ($supPvNorm === false) {
+                $err = $t['supPvIdInvalid'];
+            } else {
+                support_btn_mode_set($lang, in_array($supMode, ['dept', 'direct_ticket', 'pv'], true) ? $supMode : 'dept');
+                support_pv_id_set($lang, $supPvNorm);
+            }
+        }
         if ($err === null) {
             foreach ($defs as $idx => $def) {
                 $p = (array) ($posted[$idx] ?? []);

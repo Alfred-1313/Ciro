@@ -1389,6 +1389,8 @@ if (!function_exists('bottext_item_menu_payload')) {
                 $bt_btn_label = '🔘 دکمه‌های لیست برنامه‌ها';
             } elseif ($bt_key === 'users.cvol.caption') {
                 $bt_btn_label = '🔘 دکمه‌های صفحه‌ی حجم دلخواه';
+            } elseif ($bt_key === 'users.support.btnsupport') {
+                $bt_btn_label = '🔘 دکمه‌های صفحه‌ی پشتیبانی';
             }
             // 'cf' (the normal purchase's confirm row) is not the caption's own
             // key; the bulk caption's pair ('cb') is, so it needs no mapping
@@ -1423,6 +1425,17 @@ if (!function_exists('bottext_item_menu_payload')) {
         }
         if (bt_rich_allowed($bt_key) && bt_rich_on($bt_key, $bt_lang)) {
             $info .= "📰 حالت مقاله: روشن ✅ (این پیام به\u{200C}صورت مقاله فرستاده می\u{200C}شه)\n";
+        }
+        $bt_sup_mode = null;
+        $bt_sup_pvid = '';
+        if ($bt_key === 'users.support.btnsupport') {
+            $bt_sup_setting = select("setting", "*", null, null, "select");
+            $bt_sup_mode = support_btn_mode_get($bt_lang, is_array($bt_sup_setting) ? $bt_sup_setting : []);
+            $bt_sup_pvid = support_pv_id_get($bt_lang, is_array($bt_sup_setting) ? $bt_sup_setting : []);
+            $info .= "🎯 رفتار دکمه پشتیبانی: " . support_btn_mode_label($bt_sup_mode) . "\n";
+            if ($bt_sup_mode === 'pv') {
+                $info .= "👤 آیدی پی‌وی: " . ($bt_sup_pvid !== '' ? '@' . htmlspecialchars($bt_sup_pvid, ENT_QUOTES) : 'تنظیم نشده ⚠️') . "\n";
+            }
         }
         if (in_array($bt_key, notice_section_keys(), true)) {
             // the shipped text next to the tab's own, so a change can be read
@@ -1597,8 +1610,10 @@ if (!function_exists('bottext_item_menu_payload')) {
             // 🧩 the plan screen's own buttons (genbtn cv)
             $kb['inline_keyboard'][] = [['text' => '🔘 ویرایش دکمه‌های صفحه‌ی حجم دلخواه', 'callback_data' => "gbs|hub|{$bt_lang}|cv", 'style' => $bt_btn_custom ? 'success' : 'primary']];
         } elseif ($bt_key === 'users.support.btnsupport') {
-            // ☎️ the support screen's own buttons (genbtn sb)
+            // ☎️ the support screen's own buttons (genbtn sb) + action mode
             $kb['inline_keyboard'][] = [['text' => '🔘 ویرایش دکمه‌های صفحه‌ی پشتیبانی', 'callback_data' => "gbs|hub|{$bt_lang}|sb", 'style' => $bt_btn_custom ? 'success' : 'primary']];
+            $kb['inline_keyboard'][] = [['text' => '🎯 حالت دکمه: ' . support_btn_mode_label($bt_sup_mode ?? 'dept'), 'callback_data' => "supmode|cyc|{$bt_lang}", 'style' => ($bt_sup_mode ?? 'dept') !== 'dept' ? 'success' : 'primary']];
+            $kb['inline_keyboard'][] = [['text' => '👤 آیدی پی‌وی پشتیبانی: ' . ($bt_sup_pvid !== '' ? '@' . $bt_sup_pvid : 'تنظیم نشده'), 'callback_data' => "supmode|pvid|{$bt_lang}", 'style' => $bt_sup_pvid !== '' ? 'success' : 'primary']];
         }
         // Named for what it actually clears - text, sticker, reaction AND button
         // overrides. Next to the new "📋 کپشن پیش‌فرض" a second plain "ریست به
@@ -9649,6 +9664,10 @@ if (preg_match('/^btact\|rstall\|([a-z]{2})\|(.+)$/', $datain, $btm) && $adminru
     // per-button overrides and, for the usertest item, its config-column
     // settings - and only for the language tab the admin is on
     bottext_reset_keys([$btm[2]], $btm[1]);
+    if ($btm[2] === 'users.support.btnsupport') {
+        support_btn_mode_set($btm[1], '');
+        support_pv_id_set($btm[1], '');
+    }
     step('home', $from_id);
     $textbotlang = panel_texts();
     lang_tab_texts($btm[1], true);
@@ -24368,6 +24387,62 @@ if ($datain == "linkappsetting") {
         list($btm_text, $btm_kb) = bottext_item_menu_payload($bt_key, $bt_lang, $textbotlang);
         Editmessagetext($from_id, $message_id, $btm_text, $btm_kb, 'HTML');
     }
+} elseif (preg_match('/^supmode\|cyc\|([a-z]{2})$/', $datain, $dataget) && $adminrulecheck['rule'] == "administrator") {
+    $sm_lang = in_array($dataget[1], panel_langs(), true) ? $dataget[1] : 'fa';
+    $sm_setting = select("setting", "*", null, null, "select");
+    $sm_cur = support_btn_mode_get($sm_lang, is_array($sm_setting) ? $sm_setting : []);
+    $sm_order = ['dept', 'direct_ticket', 'pv'];
+    $sm_idx = array_search($sm_cur, $sm_order, true);
+    $sm_next = $sm_order[(($sm_idx === false ? 0 : $sm_idx) + 1) % count($sm_order)];
+    support_btn_mode_set($sm_lang, $sm_next);
+    $sm_pvid = support_pv_id_get($sm_lang, is_array($sm_setting) ? $sm_setting : []);
+    $sm_alert = '🎯 حالت جدید: ' . support_btn_mode_label($sm_next);
+    if ($sm_next === 'pv' && $sm_pvid === '') {
+        $sm_alert .= "\n⚠️ هنوز آیدی پی‌وی تنظیم نشده؛ از دکمه پایین ثبتش کن.";
+    }
+    telegram('answerCallbackQuery', [
+        'callback_query_id' => $callback_query_id,
+        'text' => $sm_alert,
+        'show_alert' => ($sm_next === 'pv' && $sm_pvid === ''),
+    ]);
+    list($btm_text, $btm_kb) = bottext_item_menu_payload('users.support.btnsupport', $sm_lang, $textbotlang);
+    Editmessagetext($from_id, $message_id, $btm_text, $btm_kb, 'HTML');
+} elseif (preg_match('/^supmode\|pvid\|([a-z]{2})$/', $datain, $dataget) && $adminrulecheck['rule'] == "administrator") {
+    $sm_lang = in_array($dataget[1], panel_langs(), true) ? $dataget[1] : 'fa';
+    $sm_setting = select("setting", "*", null, null, "select");
+    $sm_cur = support_pv_id_get($sm_lang, is_array($sm_setting) ? $sm_setting : []);
+    update("user", "Processing_value", json_encode(['sm_lang' => $sm_lang, 'sm_msgid' => $message_id]), "id", $from_id);
+    step('sup_pv_id_set', $from_id);
+    $sm_kb = json_encode(['inline_keyboard' => [[['text' => '✖️ انصراف', 'callback_data' => "supmode|cancel|{$sm_lang}", 'style' => 'danger']]]]);
+    $sm_prompt = "👤 <b>آیدی پی‌وی پشتیبانی</b>\n\n"
+        . "آیدی فعلی: " . ($sm_cur !== '' ? "<code>@{$sm_cur}</code>" : '<i>تنظیم نشده</i>') . "\n\n"
+        . "<blockquote>یوزرنیم اکانت پشتیبانی رو بفرست (مثلاً <code>@Alfred_13</code> یا <code>https://t.me/Alfred_13</code>).\nبرای پاک کردن آیدی، <code>0</code> بفرست.</blockquote>";
+    Editmessagetext($from_id, $message_id, $sm_prompt, $sm_kb, 'HTML');
+} elseif (preg_match('/^supmode\|cancel\|([a-z]{2})$/', $datain, $dataget) && $adminrulecheck['rule'] == "administrator") {
+    $sm_lang = in_array($dataget[1], panel_langs(), true) ? $dataget[1] : 'fa';
+    step('home', $from_id);
+    list($btm_text, $btm_kb) = bottext_item_menu_payload('users.support.btnsupport', $sm_lang, $textbotlang);
+    Editmessagetext($from_id, $message_id, $btm_text, $btm_kb, 'HTML');
+} elseif ($user['step'] == "sup_pv_id_set" && $adminrulecheck['rule'] == "administrator") {
+    $sm_data = json_decode((string) ($user['Processing_value'] ?? ''), true);
+    $sm_data = is_array($sm_data) ? $sm_data : [];
+    $sm_lang = in_array($sm_data['sm_lang'] ?? '', panel_langs(), true) ? $sm_data['sm_lang'] : 'fa';
+    $sm_in = trim((string) ($update['message']['text'] ?? $text));
+    if ($sm_in === '0' || $sm_in === '-') {
+        support_pv_id_set($sm_lang, '');
+        $sm_note = "🗑 آیدی پی‌وی پاک شد.\n\n";
+    } else {
+        $sm_norm = support_pv_username_normalize($sm_in);
+        if ($sm_norm === false || $sm_norm === '') {
+            sendmessage($from_id, "❌ یوزرنیم نامعتبره. فقط آیدی تلگرام مثل <code>@Alfred_13</code> یا لینک <code>https://t.me/Alfred_13</code> (یا <code>0</code> برای پاک کردن) بفرست.", null, 'HTML');
+            return;
+        }
+        support_pv_id_set($sm_lang, $sm_norm);
+        $sm_note = "✅ آیدی پی‌وی روی <code>@{$sm_norm}</code> ثبت شد.\n\n";
+    }
+    step('home', $from_id);
+    list($btm_text, $btm_kb) = bottext_item_menu_payload('users.support.btnsupport', $sm_lang, $textbotlang);
+    sendmessage($from_id, $sm_note . $btm_text, $btm_kb, 'HTML');
 } elseif (preg_match('/^bt_edit\|([^|]+)\|(.+)$/', $datain, $dataget)) {
     $bt_lang = $dataget[1];
     $bt_key = subapps_legacy_key($dataget[2]);

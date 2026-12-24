@@ -15709,10 +15709,71 @@ if (!function_exists('genbtn_render')) {
         return $btn;
     }
 }
+if (!function_exists('support_pv_username_normalize')) {
+    function support_pv_username_normalize($raw)
+    {
+        $s = trim((string) $raw);
+        if ($s === '') {
+            return '';
+        }
+        $s = preg_replace('~^https?://(?:www\.)?t\.me/~i', '', $s);
+        $s = preg_replace('~^t\.me/~i', '', $s);
+        $s = ltrim($s, '@');
+        $s = trim($s, " \t\n\r\0\x0B/");
+        if ($s === '') {
+            return '';
+        }
+        if (!preg_match('/^[A-Za-z][A-Za-z0-9_]{3,31}$/', $s)) {
+            return false;
+        }
+        return $s;
+    }
+    function support_btn_mode_get($lang, array $setting)
+    {
+        $v = (string) feature_setting_value('support_btn_mode', $lang, '');
+        if (in_array($v, ['dept', 'direct_ticket', 'pv'], true)) {
+            return $v;
+        }
+        return feature_value('statussupportpv', $lang, $setting['statussupportpv'] ?? '') == 'onpvsupport' ? 'pv' : 'dept';
+    }
+    function support_btn_mode_set($lang, $mode)
+    {
+        $mode = in_array($mode, ['dept', 'direct_ticket', 'pv'], true) ? $mode : '';
+        feature_setting_set('support_btn_mode', $lang, $mode);
+    }
+    function support_pv_id_get($lang, array $setting)
+    {
+        $v = feature_setting_value('support_pv_id', $lang, '');
+        $raw = trim((string) $v) !== '' ? $v : ($setting['id_support'] ?? '');
+        $norm = support_pv_username_normalize($raw);
+        return is_string($norm) ? $norm : '';
+    }
+    function support_pv_id_set($lang, $username)
+    {
+        if ($username === '' || $username === null) {
+            feature_setting_set('support_pv_id', $lang, '');
+            return;
+        }
+        $norm = support_pv_username_normalize($username);
+        feature_setting_set('support_pv_id', $lang, is_string($norm) ? $norm : '');
+    }
+    function support_btn_mode_label($mode)
+    {
+        if ($mode === 'direct_ticket') {
+            return '⚡ ارسال مستقیم پیام (بدون انتخاب بخش)';
+        }
+        if ($mode === 'pv') {
+            return '👤 پی‌وی مستقیم پشتیبانی';
+        }
+        return '📂 انتخاب بخش (پیش‌فرض)';
+    }
+}
 if (!function_exists('supportoption_keyboard')) {
     function supportoption_keyboard($lang, array $setting, array $textbotlang)
     {
-        $isPv = feature_value('statussupportpv', $lang, $setting['statussupportpv'] ?? '') == 'onpvsupport';
+        $mode = support_btn_mode_get($lang, $setting);
+        $pvUser = support_pv_id_get($lang, $setting);
+        $usePv = ($mode === 'pv' && $pvUser !== '');
         $buttonsByIdx = [];
         foreach (genbtn_defs('sb', $textbotlang) as $idx => $d) {
             $ov = genbtn_override($lang, 'users.support.btnsupport', $idx);
@@ -15720,9 +15781,9 @@ if (!function_exists('supportoption_keyboard')) {
                 continue;
             }
             $btn = genbtn_render($d, $ov, $d['callback_data']);
-            if ((int) $idx === 1 && $isPv) {
+            if ((int) $idx === 1 && $usePv) {
                 unset($btn['callback_data']);
-                $btn['url'] = 'https://t.me/' . ltrim((string) ($setting['id_support'] ?? ''), '@');
+                $btn['url'] = 'https://t.me/' . $pvUser;
             }
             $buttonsByIdx[(string) $idx] = $btn;
         }
@@ -16455,7 +16516,7 @@ if (!function_exists('genbtn_hub_payload')) {
             'rw' => 'این ۱ دکمه، زیر پیام کامل کانفیگ هدیه‌ی دعوت (حالت ۱) نشون داده می‌شه. پیش‌فرض مخفیه؛ برای نمایش، «👁 نمایش دادن این دکمه» رو بزن.',
             'lc' => 'این ۱ دکمه، زیر پیام «از کانال خارج شدید» میاد و کاربر رو به همون کانالی که ازش خارج شده برمی‌گردونه.',
             'cv' => 'دکمه‌های صفحه‌ای که مشتری حجم و مدت سرویس دلخواه رو انتخاب می‌کنه: ✅ ادامه (جای {price} قیمت میاد)، ✏️ وارد کردن عدد، 🔙 بازگشت، 💳 افزایش موجودی (فقط وقتی موجودی کمه)، 📦 بسته‌ی ارزون‌تر (فقط وقتی یه بسته‌ی آماده ارزون‌تره؛ {name} و {price}) و ✖️ انصراف زیر سؤال «عدد دلخواهت رو بفرست». دکمه‌های ➖/➕ و عددها از تنظیمات خود حجم دلخواه میان.',
-            'sb' => 'این ۳ دکمه زیر صفحه‌ی پشتیبانی میان: ❓ سوالات متداول، 🎟 ارسال پیام به پشتیبانی (در حالت «پشتیبانی در پیوی» لینک پیوی باز می‌شه) و 🔙 بازگشت به منوی اصلی. می‌تونی سوالات متداول و بازگشت رو مخفی کنی و اسم، ایموجی، رنگ و چیدمان همه رو برای هر زبان جدا عوض کنی.',
+            'sb' => 'این ۳ دکمه زیر صفحه‌ی پشتیبانی میان: ❓ سوالات متداول، 🎟 ارسال پیام به پشتیبانی و 🔙 بازگشت به منوی اصلی. رفتار دکمه‌ی پشتیبانی رو می‌تونی از صفحه‌ی «صفحه‌ی پشتیبانی» بین ۳ حالت عوض کنی: انتخاب بخش، ارسال مستقیم پیام داخل ربات (بدون مرحله‌ی انتخاب بخش)، یا پی‌وی مستقیم با آیدی دلخواه هر زبان. اسم، ایموجی، رنگ و چیدمان همه قابل تنظیمن و سوالات متداول/بازگشت رو هم می‌تونی مخفی کنی.',
             'ma' => 'این ۱ دکمه زیر پیام‌هایی میاد که ادمین به کاربر می‌نویسه: پیام از «👀 اطلاعات کاربر ← ارسال پیام» (وقتی اجازه‌ی پاسخ داده باشی)، جواب ادمین به پیام کاربر، و جواب پشتیبانی به تیکت. کاربر با زدنش جواب رو می‌فرسته.',
         ];
         if (isset($notes[$alias])) {

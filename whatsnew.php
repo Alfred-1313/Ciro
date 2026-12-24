@@ -1434,4 +1434,22 @@ return [
             . "📍 Path: 🎨 Customize → ☎️ Support → Support page → 🔘 Edit support page buttons\n"
             . "🌐 Web panel: «Button looks» → «🔘 Support page buttons» (and its link at the top of the support section in «Bot texts»).</blockquote>",
     ],
+    [
+        'n' => 91,
+        'date' => '2026-12-24',
+        'fa' => "<blockquote>🎯 <b>انتخاب حالت دکمه‌ی پشتیبانی (بدون انتخاب بخش یا پی‌وی مستقیم)</b>\n"
+            . "توی صفحه‌ی شخصی‌سازی پشتیبانی می‌تونی جدا برای هر زبان تعیین کنی وقتی مشتری دکمه‌ی پشتیبانی رو می‌زنه چیکار کنه:\n"
+            . "۱. <b>انتخاب بخش (پیش‌فرض)</b> — مثل قبل لیست بخش‌ها میاد.\n"
+            . "۲. <b>ارسال مستقیم پیام</b> — مرحله‌ی انتخاب بخش حذف میشه و مشتری مستقیم پیامش رو داخل ربات می‌فرسته.\n"
+            . "۳. <b>پی‌وی مستقیم پشتیبانی</b> — مستقیم با لینک وارد پی‌وی آیدی‌ای که ست کردی میشه (با حفظ اسم، رنگ و ایموجی پرمیوم دکمه).\n"
+            . "📍 مسیر: 🎨 شخصی‌سازی ← ☎️ پشتیبانی ← صفحه‌ی پشتیبانی ← «🎯 حالت دکمه» و «👤 آیدی پی‌وی پشتیبانی»\n"
+            . "🌐 پنل وب: «ظاهر دکمه‌ها» ← کارت «🔘 دکمه‌های صفحه‌ی پشتیبانی».</blockquote>",
+        'en' => "<blockquote>🎯 <b>Support button mode (skip departments or direct PV link)</b>\n"
+            . "Per language, choose what happens when a customer taps the Support button:\n"
+            . "1. <b>Department picker (default)</b> — shows the department list as before.\n"
+            . "2. <b>Direct message</b> — skips department selection and opens the ticket input immediately.\n"
+            . "3. <b>Direct PV link</b> — opens the Telegram DM of the @username you set (keeping the button's name, colour and premium emoji).\n"
+            . "📍 Path: 🎨 Customize → ☎️ Support → Support page → «🎯 Support button mode» & «👤 Support PV ID»\n"
+            . "🌐 Web panel: «Button looks» → «🔘 Support page buttons».</blockquote>",
+    ],
 ];

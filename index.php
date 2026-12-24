@@ -4136,7 +4136,17 @@ if ($user['step'] == "createusertest" || preg_match('/locationtest_(.*)/', $data
         sendmessage($from_id, $textbotlang['users']['support']['btnsupport'], $supportoption, 'HTML');
     }
 } elseif ($datain == "support") {
-    Editmessagetext($from_id, $message_id, $textbotlang['users']['support']['selectDepartment'], $list_departman, 'HTML');
+    $supMode = support_btn_mode_get($user['lang'] ?? 'fa', $setting);
+    if ($supMode === 'direct_ticket') {
+        $defDep = $pdo->query("SELECT * FROM departman ORDER BY id ASC LIMIT 1")->fetch(PDO::FETCH_ASSOC);
+        savedata("clear", "iddeparteman", is_array($defDep) ? $defDep['id'] : 0);
+        deletemessage($from_id, $message_id);
+        bottext_extras_key_hint('users.support.sendMessage');
+        sendmessage($from_id, $textbotlang['users']['support']['sendMessage'], $backuser, 'HTML');
+        step("gettextticket", $from_id);
+    } else {
+        Editmessagetext($from_id, $message_id, $textbotlang['users']['support']['selectDepartment'], $list_departman, 'HTML');
+    }
 } elseif (preg_match('/^departman_(.*)/', $datain, $dataget)) {
     $iddeparteman = $dataget[1];
     savedata("clear", "iddeparteman", $iddeparteman);
@@ -4145,7 +4155,14 @@ if ($user['step'] == "createusertest" || preg_match('/locationtest_(.*)/', $data
     step("gettextticket", $from_id);
 } elseif ($user['step'] == "gettextticket" && $text) {
     $userdata = json_decode($user['Processing_value'], true);
-    $departeman = select("departman", "*", "id", $userdata['iddeparteman'], "select");
+    $departeman = select("departman", "*", "id", $userdata['iddeparteman'] ?? 0, "select");
+    if (!is_array($departeman) || empty($departeman['idsupport'])) {
+        $departeman = $pdo->query("SELECT * FROM departman ORDER BY id ASC LIMIT 1")->fetch(PDO::FETCH_ASSOC);
+    }
+    if (!is_array($departeman) || empty($departeman['idsupport'])) {
+        $firstAdmin = $pdo->query("SELECT id_admin FROM admin ORDER BY id ASC LIMIT 1")->fetchColumn();
+        $departeman = ['idsupport' => $firstAdmin ?: 0, 'name_departman' => '☎️ پشتیبانی'];
+    }
     $time = date('Y/m/d H:i:s');
     $timejalali = jdate('Y/m/d H:i:s');
     $randomString = bin2hex(random_bytes(4));
