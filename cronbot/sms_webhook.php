@@ -91,7 +91,8 @@ foreach ($amounts as $rialAmount) {
             $cashbackReport = sprintf($textbotlang['hardcoded']['giftDepositNotice'], $cashbackAmount);
             sendmessage($balanceRow['id'], $cashbackReport, null, 'HTML');
         }
-        $reportPayment = sprintf($textbotlang['hardcoded']['newPaymentAutoConfirmSms'], $row['id_user'], number_format($row['price']), $row['Payment_Method']);
+        $userLabel = payment_user_label_html($row['id_user']);
+        $reportPayment = sprintf($textbotlang['hardcoded']['newPaymentAutoConfirmSms'], $userLabel, $row['id_user'], number_format($row['price']), $row['Payment_Method']);
         if (strlen($setting['Channel_Report']) > 0) {
             telegram('sendmessage', [
                 'chat_id' => $setting['Channel_Report'],

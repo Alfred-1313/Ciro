@@ -5498,6 +5498,38 @@ if (!function_exists('sms_forward_extract_text_from_request')) {
         return $rawBody;
     }
 }
+if (!function_exists('payment_user_label_html')) {
+    // Returns @username if the customer has one, otherwise a clickable
+    // <a href="tg://user?id=...">Full Name</a> link (fetched from Telegram
+    // getChat if needed) so admins can jump straight into their PV.
+    function payment_user_label_html($idUser)
+    {
+        $idStr = (string) $idUser;
+        $idEsc = htmlspecialchars($idStr, ENT_QUOTES, 'UTF-8');
+        $userRow = select("user", "id, username", "id", $idUser, "select");
+        $rawUname = trim((string) (is_array($userRow) ? ($userRow['username'] ?? '') : ''));
+        if (in_array(strtolower($rawUname), ['', 'none', 'null', '-', '@'], true)) {
+            $rawUname = '';
+        }
+        $uname = ltrim($rawUname, '@');
+        if ($uname !== '' && preg_match('/^[A-Za-z][A-Za-z0-9_]{3,31}$/', $uname)) {
+            return '@' . htmlspecialchars($uname, ENT_QUOTES, 'UTF-8');
+        }
+        $chat = telegram('getChat', ['chat_id' => $idUser]);
+        if (is_array($chat) && !empty($chat['ok']) && is_array($chat['result'] ?? null)) {
+            $res = $chat['result'];
+            $tgUname = ltrim(trim((string) ($res['username'] ?? '')), '@');
+            if ($tgUname !== '' && preg_match('/^[A-Za-z][A-Za-z0-9_]{3,31}$/', $tgUname)) {
+                return '@' . htmlspecialchars($tgUname, ENT_QUOTES, 'UTF-8');
+            }
+            $fullName = trim(((string) ($res['first_name'] ?? '')) . ' ' . ((string) ($res['last_name'] ?? '')));
+            if ($fullName !== '') {
+                return '<a href="tg://user?id=' . $idEsc . '">' . htmlspecialchars($fullName, ENT_QUOTES, 'UTF-8') . '</a>';
+            }
+        }
+        return '<a href="tg://user?id=' . $idEsc . '">' . $idEsc . '</a>';
+    }
+}
 if (!function_exists('payment_notify_admins_auto_confirmed')) {
     // Tells every admin that an invoice confirmed itself, so a receipt the
     // user may already have sent (which is sitting in the admin's chat with
@@ -5513,13 +5545,25 @@ if (!function_exists('payment_notify_admins_auto_confirmed')) {
         if (trim((string) $tpl) === '') {
             return; // not translated for this bot's language - nothing to send
         }
-        $notice = sprintf(
-            $tpl,
-            $Payment_report['id_order'],
-            $Payment_report['id_user'],
-            number_format(intval($Payment_report['price'])),
-            $reasonText
-        );
+        $userLabel = payment_user_label_html($Payment_report['id_user']);
+        if (substr_count((string) $tpl, '%s') >= 5) {
+            $notice = sprintf(
+                $tpl,
+                $Payment_report['id_order'],
+                $userLabel,
+                $Payment_report['id_user'],
+                number_format(intval($Payment_report['price'])),
+                $reasonText
+            );
+        } else {
+            $notice = sprintf(
+                $tpl,
+                $Payment_report['id_order'],
+                $Payment_report['id_user'],
+                number_format(intval($Payment_report['price'])),
+                $reasonText
+            );
+        }
         foreach ((array) select("admin", "id_admin", null, null, "FETCH_COLUMN") as $id_admin) {
             $adminRow = select("admin", "*", "id_admin", $id_admin, "select");
             if (is_array($adminRow) && ($adminRow['rule'] ?? '') === 'support') {

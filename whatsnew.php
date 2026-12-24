@@ -1452,4 +1452,16 @@ return [
             . "📍 Path: 🎨 Customize → ☎️ Support → Support page → «🎯 Support button mode» & «👤 Support PV ID»\n"
             . "🌐 Web panel: «Button looks» → «🔘 Support page buttons».</blockquote>",
     ],
+    [
+        'n' => 92,
+        'date' => '2026-12-24',
+        'fa' => "<blockquote>👤 <b>نمایش یوزرنیم یا لینک پی‌وی کاربر در فاکتورهای تایید خودکار</b>\n"
+            . "توی پیام «✅ این فاکتور خودکار تایید شد» و گزارش پرداخت خودکار (پیامک بانکی و تایمر)، حالا کنار آیدی عددی کاربر:\n"
+            . "• اگر یوزرنیم داشته باشه، مستقیم <code>@username</code> نشون داده میشه.\n"
+            . "• اگر یوزرنیم نداشته باشه، اسمش به‌صورت لینک قابل‌کلیک میاد و با زدن روش مستقیم وارد پی‌وی کاربر میشی.</blockquote>",
+        'en' => "<blockquote>👤 <b>Clickable user identity in auto-confirmed invoices</b>\n"
+            . "Auto-confirmed invoice notices (bank SMS and timer) now show, alongside the numeric ID:\n"
+            . "• <code>@username</code> when the customer has one.\n"
+            . "• Otherwise a clickable link with their name that opens their Telegram DM directly.</blockquote>",
+    ],
 ];

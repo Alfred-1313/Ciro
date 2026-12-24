@@ -76,7 +76,8 @@ while ($row = $stmt->fetch(PDO::FETCH_ASSOC)) {
         $text_report = sprintf($textbotlang['hardcoded']['giftDepositNotice'], $result);
         sendmessage($Balance_id['id'], $text_report, null, 'HTML');
     }
-    $text_reportpayment = sprintf($textbotlang['hardcoded']['newPaymentAutoConfirm'], $Balance_id['id'], $Payment_report['price'], $Payment_report['Payment_Method']);
+    $userLabel = payment_user_label_html($Balance_id['id']);
+    $text_reportpayment = sprintf($textbotlang['hardcoded']['newPaymentAutoConfirm'], $userLabel, $Balance_id['id'], $Payment_report['price'], $Payment_report['Payment_Method']);
     if (strlen($setting['Channel_Report']) > 0) {
         telegram('sendmessage', [
             'chat_id' => $setting['Channel_Report'],

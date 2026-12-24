@@ -3824,11 +3824,28 @@ User numeric ID : %s
 Transaction amount : %s 
 Payment method : First Rial currency gateway',
                         'newPaymentAutoConfirm' => '💵 New payment
-        
-User numeric ID : %s
-Transaction amount %s
-Payment method :  Automatic approval without review
+
+User : %s
+User numeric ID : <code>%s</code>
+Transaction amount : %s
+Payment method : Automatic approval without review
 %s',
+                        'newPaymentAutoConfirmSms' => '💵 New payment
+
+User : %s
+User numeric ID : <code>%s</code>
+Transaction amount : %s
+Payment method : Automatic approval via bank SMS
+%s',
+                        'autoConfirmedAdminNotice' => '✅ <b>This invoice was auto-confirmed</b>
+
+Invoice ID : <code>%s</code>
+User : %s
+User numeric ID : <code>%s</code>
+Amount : %s Toman
+Method : %s
+
+⚠️ The amount has already been applied; no manual approval is needed. If a receipt for this same invoice appeared above, ignore it.',
                         'newPaymentBalance' => '
 ⭕️ A new payment has been made .
 Balance increase            
@@ -6941,6 +6958,29 @@ Payment tracking code : %s',
                 'serviceCreateFailedRefund' => '💎 Dear user, as the service could not be created, %s Dollar was added to your wallet.',
                 'serviceRenewFailedRefund' => '💎 Dear user, as the service could not be renewed, %s Dollar was added to your wallet.',
                 'renewGenericError' => '❌ An error occurred during the renewal. Please contact support',
+                'newPaymentAutoConfirm' => '💵 New payment
+
+User : %s
+User numeric ID : <code>%s</code>
+Transaction amount : %s
+Payment method : Automatic approval without review
+%s',
+                'newPaymentAutoConfirmSms' => '💵 New payment
+
+User : %s
+User numeric ID : <code>%s</code>
+Transaction amount : %s
+Payment method : Automatic approval via bank SMS
+%s',
+                'autoConfirmedAdminNotice' => '✅ <b>This invoice was auto-confirmed</b>
+
+Invoice ID : <code>%s</code>
+User : %s
+User numeric ID : <code>%s</code>
+Amount : %s Toman
+Method : %s
+
+⚠️ The amount has already been applied; no manual approval is needed. If a receipt for this same invoice appeared above, ignore it.',
                 'accountVerifiedSuccess' => '✅ Your account has been verified successfully',
                 'topupDiscPercentCaption' => '🎁 Top up your balance and get {value}% extra!',
                 'topupDiscFixedCaption' => '🎁 Every top-up comes with a {value} gift!',
