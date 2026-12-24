@@ -327,6 +327,8 @@ echo web_lang_assets();
                             <div class="field-hint">⟦i:circle-dot⟧ <?= $t['saEntryBtnsHint'] ?> <a href="buttons.php?<?= http_build_query(['lang' => $lang]) ?>#g-gb"><?= $t['saEntryBtnsLink'] ?></a></div>
                         <?php elseif ($sec === 'subapps_list'): ?>
                             <div class="field-hint">⟦i:circle-dot⟧ <?= $t['saListBtnsHint'] ?> <a href="buttons.php?<?= http_build_query(['lang' => $lang]) ?>#g-kb"><?= $t['saListBtnsLink'] ?></a></div>
+                        <?php elseif ($sec === 'misc_support'): ?>
+                            <div class="field-hint">⟦i:circle-dot⟧ <?= $t['sbBtnsHint'] ?> <a href="buttons.php?<?= http_build_query(['lang' => $lang]) ?>#g-sb"><?= $t['sbBtnsLink'] ?></a></div>
                         <?php endif; ?>
                     <?php endif; ?>
                     <?php bt_web_field($key, $v, $lang, $t, $isAlert, $switchable, $canReact, $noSticker); ?>

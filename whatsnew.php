@@ -1420,4 +1420,18 @@ return [
             . "• While the text uses article-only tags it cannot be switched off; make the text plain first or tap «📋 کپشن پیش‌فرض».\n"
             . "• «🔁 ریست همه‌ی تنظیمات این پیام» turns article mode off too.</blockquote>",
     ],
+    [
+        'n' => 90,
+        'date' => '2026-12-24',
+        'fa' => "<blockquote>☎️ <b>شخصی‌سازی دکمه‌های صفحه‌ی پشتیبانی</b>\n"
+            . "دکمه‌های زیر صفحه‌ی پشتیبانی (سوالات متداول، ارسال پیام به پشتیبانی و بازگشت به منوی اصلی) حالا مثل بقیه‌ی صفحه‌ها داخل شخصی‌سازی قرار گرفتن.\n"
+            . "می‌تونی اسم، ایموجی (حتی پرمیوم)، رنگ، جا (چپ/راست) و چیدمانشون رو برای هر زبان جدا تغییر بدی، و دکمه‌های «سوالات متداول» و «بازگشت» رو هم مخفی کنی.\n"
+            . "📍 مسیر: 🎨 شخصی‌سازی ← ☎️ پشتیبانی ← صفحه‌ی پشتیبانی ← 🔘 ویرایش دکمه‌های صفحه‌ی پشتیبانی\n"
+            . "🌐 پنل وب: «ظاهر دکمه‌ها» ← کارت «🔘 دکمه‌های صفحه‌ی پشتیبانی» (و لینکش بالای بخش پشتیبانی در «متن‌های ربات»).</blockquote>",
+        'en' => "<blockquote>☎️ <b>Support page buttons in Customize</b>\n"
+            . "The buttons under the support page (FAQ, send message to support and back to main menu) can now be customized just like the other screens.\n"
+            . "You can change each button's name, emoji (including premium emoji), colour, side and layout separately per language, and hide FAQ or Back.\n"
+            . "📍 Path: 🎨 Customize → ☎️ Support → Support page → 🔘 Edit support page buttons\n"
+            . "🌐 Web panel: «Button looks» → «🔘 Support page buttons» (and its link at the top of the support section in «Bot texts»).</blockquote>",
+    ],
 ];

@@ -15084,6 +15084,9 @@ if (!function_exists('genbtn_alias_map')) {
             // and the category caption owns the back button of the screen that
             // shows one tutorial's own content
             'hv' => 'users.help.categoryCaption',
+            // own-key trick again - the support screen owns the buttons under it
+            // (FAQ, send message to support, back to main menu)
+            'sb' => 'users.support.btnsupport',
             // own-key trick again - the one 📚 button under the post-purchase
             // message (afterPay and its manual/WGDashboard/ibsng variants)
             'ab' => 'textbot.afterPay',
@@ -15178,7 +15181,7 @@ if (!function_exists('genbtn_alias_to_key')) {
         if (preg_match('/^k[btrh]$/', (string) $alias)) {
             return isset(subapp_apps()[(int) $idx]) || (int) $idx === subapp_back_idx();
         }
-        $extras = ['ab' => [0], 'ut' => [0], 'rw' => [0], 'bc' => [0], 'ns' => [0], 'te' => [0], 'tl' => [0], 'sc' => [0, 2], 'hb' => [0], 'hv' => [0], 'td' => [0, 1], 'su' => [1], 'uu' => [1], 'pu' => [1], 'cv' => [1, 2, 3, 4], 'sf' => [1], 'rq' => [0], 'rr' => [0]];
+        $extras = ['ab' => [0], 'ut' => [0], 'rw' => [0], 'bc' => [0], 'ns' => [0], 'te' => [0], 'tl' => [0], 'sc' => [0, 2], 'hb' => [0], 'hv' => [0], 'sb' => [0, 2], 'td' => [0, 1], 'su' => [1], 'uu' => [1], 'pu' => [1], 'cv' => [1, 2, 3, 4], 'sf' => [1], 'rq' => [0], 'rr' => [0]];
         return in_array((int) $idx, $extras[$alias] ?? [], true);
     }
 }
@@ -15358,6 +15361,13 @@ if (!function_exists('genbtn_defs')) {
         }
         if ($alias === 'hv') {
             return [0 => ['name' => '🔙 دکمه بازگشت (زیر محتوای آموزش)', 'text' => $textbotlang['users']['help']['backToCategoryListBtn'], 'style' => 'danger', 'callback_data' => 'helpbtns']];
+        }
+        if ($alias === 'sb') {
+            return [
+                0 => ['name' => '❓ دکمه سوالات متداول', 'text' => $textbotlang['textbot']['faq'], 'style' => '', 'callback_data' => 'fqQuestions'],
+                1 => ['name' => '🎟 دکمه ارسال پیام به پشتیبانی', 'text' => $textbotlang['keyboard']['sendMessageToSupport'], 'style' => '', 'callback_data' => 'support'],
+                2 => ['name' => '🔙 دکمه بازگشت به منوی اصلی', 'text' => $textbotlang['keyboard']['backToMainMenu'], 'style' => '', 'callback_data' => 'backuser'],
+            ];
         }
         if ($alias === 'ab' || $alias === 'ut' || $alias === 'rw') {
             // no default style: the button has always gone out unstyled.
@@ -15697,6 +15707,27 @@ if (!function_exists('genbtn_render')) {
             }
         }
         return $btn;
+    }
+}
+if (!function_exists('supportoption_keyboard')) {
+    function supportoption_keyboard($lang, array $setting, array $textbotlang)
+    {
+        $isPv = feature_value('statussupportpv', $lang, $setting['statussupportpv'] ?? '') == 'onpvsupport';
+        $buttonsByIdx = [];
+        foreach (genbtn_defs('sb', $textbotlang) as $idx => $d) {
+            $ov = genbtn_override($lang, 'users.support.btnsupport', $idx);
+            if (genbtn_is_hidden($d, $ov)) {
+                continue;
+            }
+            $btn = genbtn_render($d, $ov, $d['callback_data']);
+            if ((int) $idx === 1 && $isPv) {
+                unset($btn['callback_data']);
+                $btn['url'] = 'https://t.me/' . ltrim((string) ($setting['id_support'] ?? ''), '@');
+            }
+            $buttonsByIdx[(string) $idx] = $btn;
+        }
+        $rows = genbtn_group_rows('sb', $lang, $buttonsByIdx, $textbotlang);
+        return json_encode(['inline_keyboard' => $rows], JSON_UNESCAPED_UNICODE);
     }
 }
 if (!function_exists('myservices_close_btn')) {
@@ -16390,7 +16421,7 @@ if (!function_exists('genbtn_hub_payload')) {
 
     function genbtn_group_title($alias, $textbotlang)
     {
-        $titles = ['su' => '🔘 دکمه‌های نام‌گذاری سرویس', 'uu' => '🔘 دکمه‌های اکانت تست', 'pu' => '🔘 دکمه‌های نام‌گذاری اکانت ساعتی', 'cf' => '🔘 دکمه‌های تأیید خرید', 'cb' => '🔘 دکمه‌های تأیید خرید عمده', 'sf' => '🔘 دکمه‌های پیام «موجودی کافی نیست»', 'rq' => '❌ دکمه‌ی بستن (خطای مبلغ)', 'rr' => '🔙 دکمه‌ی بازگشت (پیام ارسال رسید)', 'ns' => '🔘 دکمه‌ی نداشتن سرویس فعال', 'te' => '🔘 دکمه‌ی پیام اتمام اکانت تست', 'sc' => '🔘 دکمه‌های لیست سرویس‌ها (سرویس‌های من)', 'bc' => '🔘 دکمه‌ی تهیه اشتراک (شارژ کیف پول)', 'rn' => '🔘 دکمه‌های فاکتور تمدید سرویس', 'cl' => '🔘 دکمه‌های تغییر لینک اتصال', 'td' => '🔘 دکمه‌های کد تخفیف شارژ', 'hb' => '🔘 دکمه‌ی بازگشت به دسته‌بندی آموزش', 'hv' => '🔘 دکمه‌ی بازگشت (زیر محتوای آموزش)', 'ab' => '📚 دکمه‌ی مشاهده آموزش (پیام بعد از خرید)', 'ut' => '📚 دکمه‌ی مشاهده آموزش (اکانت تست)', 'rw' => '📚 دکمه‌ی مشاهده آموزش (کانفیگ هدیه‌ی دعوت)', 'lc' => '📌 دکمه‌ی عضویت مجدد (پیام خروج از کانال)', 'ma' => '↩️ دکمه‌ی پاسخ به پیام ادمین', 'cv' => '🔘 دکمه‌های صفحه‌ی حجم دلخواه'];
+        $titles = ['su' => '🔘 دکمه‌های نام‌گذاری سرویس', 'uu' => '🔘 دکمه‌های اکانت تست', 'pu' => '🔘 دکمه‌های نام‌گذاری اکانت ساعتی', 'cf' => '🔘 دکمه‌های تأیید خرید', 'cb' => '🔘 دکمه‌های تأیید خرید عمده', 'sf' => '🔘 دکمه‌های پیام «موجودی کافی نیست»', 'rq' => '❌ دکمه‌ی بستن (خطای مبلغ)', 'rr' => '🔙 دکمه‌ی بازگشت (پیام ارسال رسید)', 'ns' => '🔘 دکمه‌ی نداشتن سرویس فعال', 'te' => '🔘 دکمه‌ی پیام اتمام اکانت تست', 'sc' => '🔘 دکمه‌های لیست سرویس‌ها (سرویس‌های من)', 'bc' => '🔘 دکمه‌ی تهیه اشتراک (شارژ کیف پول)', 'rn' => '🔘 دکمه‌های فاکتور تمدید سرویس', 'cl' => '🔘 دکمه‌های تغییر لینک اتصال', 'td' => '🔘 دکمه‌های کد تخفیف شارژ', 'hb' => '🔘 دکمه‌ی بازگشت به دسته‌بندی آموزش', 'hv' => '🔘 دکمه‌ی بازگشت (زیر محتوای آموزش)', 'sb' => '🔘 دکمه‌های صفحه‌ی پشتیبانی', 'ab' => '📚 دکمه‌ی مشاهده آموزش (پیام بعد از خرید)', 'ut' => '📚 دکمه‌ی مشاهده آموزش (اکانت تست)', 'rw' => '📚 دکمه‌ی مشاهده آموزش (کانفیگ هدیه‌ی دعوت)', 'lc' => '📌 دکمه‌ی عضویت مجدد (پیام خروج از کانال)', 'ma' => '↩️ دکمه‌ی پاسخ به پیام ادمین', 'cv' => '🔘 دکمه‌های صفحه‌ی حجم دلخواه'];
         if (isset($titles[$alias])) {
             return $titles[$alias];
         }
@@ -16424,6 +16455,7 @@ if (!function_exists('genbtn_hub_payload')) {
             'rw' => 'این ۱ دکمه، زیر پیام کامل کانفیگ هدیه‌ی دعوت (حالت ۱) نشون داده می‌شه. پیش‌فرض مخفیه؛ برای نمایش، «👁 نمایش دادن این دکمه» رو بزن.',
             'lc' => 'این ۱ دکمه، زیر پیام «از کانال خارج شدید» میاد و کاربر رو به همون کانالی که ازش خارج شده برمی‌گردونه.',
             'cv' => 'دکمه‌های صفحه‌ای که مشتری حجم و مدت سرویس دلخواه رو انتخاب می‌کنه: ✅ ادامه (جای {price} قیمت میاد)، ✏️ وارد کردن عدد، 🔙 بازگشت، 💳 افزایش موجودی (فقط وقتی موجودی کمه)، 📦 بسته‌ی ارزون‌تر (فقط وقتی یه بسته‌ی آماده ارزون‌تره؛ {name} و {price}) و ✖️ انصراف زیر سؤال «عدد دلخواهت رو بفرست». دکمه‌های ➖/➕ و عددها از تنظیمات خود حجم دلخواه میان.',
+            'sb' => 'این ۳ دکمه زیر صفحه‌ی پشتیبانی میان: ❓ سوالات متداول، 🎟 ارسال پیام به پشتیبانی (در حالت «پشتیبانی در پیوی» لینک پیوی باز می‌شه) و 🔙 بازگشت به منوی اصلی. می‌تونی سوالات متداول و بازگشت رو مخفی کنی و اسم، ایموجی، رنگ و چیدمان همه رو برای هر زبان جدا عوض کنی.',
             'ma' => 'این ۱ دکمه زیر پیام‌هایی میاد که ادمین به کاربر می‌نویسه: پیام از «👀 اطلاعات کاربر ← ارسال پیام» (وقتی اجازه‌ی پاسخ داده باشی)، جواب ادمین به پیام کاربر، و جواب پشتیبانی به تیکت. کاربر با زدنش جواب رو می‌فرسته.',
         ];
         if (isset($notes[$alias])) {
@@ -16461,7 +16493,7 @@ if (!function_exists('genbtn_hub_payload')) {
             return bt_origin_get($from_id, "bt_edit|{$lang}|{$key}") ?? bt_btnitem_back_cb($key, $lang);
         }
         // 'cf' points at textbot.preInvoice (the normal-purchase تأیید خرید)
-        $backKeyMap = ['su' => 'users.sell.selectUsernamePrompt', 'uu' => 'users.usertest.selectUsernamePrompt', 'pu' => 'users.payg.askUsername', 'cf' => 'textbot.preInvoice', 'cb' => 'users.sell.preInvoice2', 'sf' => 'users.Balance.shortMessage', 'rq' => 'users.Balance.amountRangeError', 'rr' => 'users.Balance.askReceiptImage', 'ns' => 'users.sell.service_not_available', 'te' => 'textbot.testExpired', 'tl' => 'users.usertest.limitwarning', 'sc' => 'users.sell.service_sell', 'bc' => 'users.Balance.chargeSuccess', 'rn' => 'users.extend.invoiceCreated', 'cl' => 'users.changeLink.warnchange', 'td' => 'users.Balance.topupDiscPrompt', 'hb' => 'users.help.listCaption', 'hv' => 'users.help.categoryCaption', 'ab' => 'textbot.afterPay', 'ut' => 'textbot.afterText', 'rw' => 'users.affiliates.rewardAfterPay', 'lc' => 'users.channel.left_channel', 'ma' => 'users.support.messageFromAdminAlt', 'cv' => 'users.cvol.caption'];
+        $backKeyMap = ['su' => 'users.sell.selectUsernamePrompt', 'uu' => 'users.usertest.selectUsernamePrompt', 'pu' => 'users.payg.askUsername', 'cf' => 'textbot.preInvoice', 'cb' => 'users.sell.preInvoice2', 'sf' => 'users.Balance.shortMessage', 'rq' => 'users.Balance.amountRangeError', 'rr' => 'users.Balance.askReceiptImage', 'ns' => 'users.sell.service_not_available', 'te' => 'textbot.testExpired', 'tl' => 'users.usertest.limitwarning', 'sc' => 'users.sell.service_sell', 'bc' => 'users.Balance.chargeSuccess', 'rn' => 'users.extend.invoiceCreated', 'cl' => 'users.changeLink.warnchange', 'td' => 'users.Balance.topupDiscPrompt', 'hb' => 'users.help.listCaption', 'hv' => 'users.help.categoryCaption', 'sb' => 'users.support.btnsupport', 'ab' => 'textbot.afterPay', 'ut' => 'textbot.afterText', 'rw' => 'users.affiliates.rewardAfterPay', 'lc' => 'users.channel.left_channel', 'ma' => 'users.support.messageFromAdminAlt', 'cv' => 'users.cvol.caption'];
         $backKey = ($origin === 'u') ? 'users.usertest.selectUsernamePrompt' : ($backKeyMap[$alias] ?? 'users.sell.selectUsernamePrompt');
         return "bt_edit|{$lang}|{$backKey}";
     }
@@ -16473,13 +16505,17 @@ if (!function_exists('genbtn_hub_payload')) {
     function genbtn_layout_default($alias)
     {
         return ['su' => 'half', 'uu' => 'half', 'pu' => 'half', 'cf' => 'half', 'cb' => 'half', 'sf' => 'full', 'cl' => 'full',
-            'gb' => 'full', 'kb' => 'half'][genbtn_canonical_alias($alias)] ?? null;
+            'gb' => 'full', 'kb' => 'half', 'sb' => 'half'][genbtn_canonical_alias($alias)] ?? null;
     }
     // one button's width with nothing stored: its group's - except the app
-    // list's 🔙 بازگشت, a row of its own under the apps two to a row
+    // list's 🔙 بازگشت and support's 🔙 back, a row of their own under the pair
     function genbtn_layout_default_width($alias, $idx)
     {
-        if (genbtn_canonical_alias($alias) === 'kb' && (int) $idx === subapp_back_idx()) {
+        $ca = genbtn_canonical_alias($alias);
+        if ($ca === 'kb' && (int) $idx === subapp_back_idx()) {
+            return 'full';
+        }
+        if ($ca === 'sb' && (int) $idx === 2) {
             return 'full';
         }
         return genbtn_layout_default($alias);

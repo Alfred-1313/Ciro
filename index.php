@@ -4129,6 +4129,7 @@ if ($user['step'] == "createusertest" || preg_match('/locationtest_(.*)/', $data
         sendmessage($from_id, $textbotlang['users']['buttonDisabled'], null, 'HTML');
         return;
     }
+    bottext_extras_key_hint('users.support.btnsupport');
     if ($datain == "supportbtns") {
         Editmessagetext($from_id, $message_id, $textbotlang['users']['support']['btnsupport'], $supportoption);
     } else {

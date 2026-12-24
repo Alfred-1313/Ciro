@@ -1596,6 +1596,9 @@ if (!function_exists('bottext_item_menu_payload')) {
         } elseif ($bt_key === 'users.cvol.caption') {
             // 🧩 the plan screen's own buttons (genbtn cv)
             $kb['inline_keyboard'][] = [['text' => '🔘 ویرایش دکمه‌های صفحه‌ی حجم دلخواه', 'callback_data' => "gbs|hub|{$bt_lang}|cv", 'style' => $bt_btn_custom ? 'success' : 'primary']];
+        } elseif ($bt_key === 'users.support.btnsupport') {
+            // ☎️ the support screen's own buttons (genbtn sb)
+            $kb['inline_keyboard'][] = [['text' => '🔘 ویرایش دکمه‌های صفحه‌ی پشتیبانی', 'callback_data' => "gbs|hub|{$bt_lang}|sb", 'style' => $bt_btn_custom ? 'success' : 'primary']];
         }
         // Named for what it actually clears - text, sticker, reaction AND button
         // overrides. Next to the new "📋 کپشن پیش‌فرض" a second plain "ریست به
@@ -9935,7 +9938,7 @@ if (preg_match('/^gbs\|(hub|lay|layp|layc|lays|layw|layr|col|colp|emo|emop|emos|
             if ($gs_nowHidden) {
                 // hiding a close/back button takes away the only way OFF that
                 // screen - say so once, on the tap that does it
-                $gs_isExit = in_array($gs_alias, ['rc', 'rp', 'rs', 'bu', 'tp', 'ac', 'ts', 'he', 'hb', 'hv', 'sc'], true) || ($gs_alias === 'td' && $gs_i === 1) || ($gs_alias === 'cv' && $gs_i === 2) || (preg_match('/^k[btrh]$/', $gs_alias) && $gs_i === subapp_back_idx());
+                $gs_isExit = in_array($gs_alias, ['rc', 'rp', 'rs', 'bu', 'tp', 'ac', 'ts', 'he', 'hb', 'hv', 'sc'], true) || ($gs_alias === 'td' && $gs_i === 1) || ($gs_alias === 'cv' && $gs_i === 2) || ($gs_alias === 'sb' && $gs_i === 2) || (preg_match('/^k[btrh]$/', $gs_alias) && $gs_i === subapp_back_idx());
                 telegram('answerCallbackQuery', [
                     'callback_query_id' => $callback_query_id,
                     'text' => '🚫 این دکمه دیگه به کاربر نشون داده نمی‌شه.' . ($gs_isExit ? ' اگه تنها راه بستن/برگشت اون صفحه بوده، کاربر باید از منوی اصلی یا /start بیرون بیاد.' : ''),

@@ -1679,33 +1679,7 @@ $optionhiddfy = json_encode([
     ],
     'resize_keyboard' => true
 ]);
-if (feature_value('statussupportpv', $users['lang'] ?? 'fa', $setting['statussupportpv']) == "onpvsupport") {
-    $supportoption = json_encode([
-        'inline_keyboard' => [
-            [
-                ['text' => $customer_texts['textbot']['faq'], 'callback_data' => "fqQuestions"],
-                ['text' => $customer_texts['keyboard']['sendMessageToSupport'], 'url' => "https://t.me/{$setting['id_support']}"],
-            ],
-            [
-                ['text' => $customer_texts['keyboard']['backToMainMenu'], 'callback_data' => "backuser"]
-            ],
-
-        ]
-    ]);
-} else {
-    $supportoption = json_encode([
-        'inline_keyboard' => [
-            [
-                ['text' => $customer_texts['textbot']['faq'], 'callback_data' => "fqQuestions"],
-                ['text' => $customer_texts['keyboard']['sendMessageToSupport'], 'callback_data' => "support"],
-            ],
-            [
-                ['text' => $customer_texts['keyboard']['backToMainMenu'], 'callback_data' => "backuser"]
-            ],
-
-        ]
-    ]);
-}
+$supportoption = supportoption_keyboard($users['lang'] ?? 'fa', $setting, $customer_texts);
 $adminrule = json_encode([
     'keyboard' => [
         [['text' => "administrator"], ['text' => "Seller"], ['text' => "support"]],

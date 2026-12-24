@@ -5326,6 +5326,8 @@ We hope you had a good experience with the ease and speed of your service. If yo
                 'jsDrUntil' => 'until %s',
                 'saListBtnsHint' => 'The name, emoji and colour of each app\'s button and of this list\'s back button:',
                 'saListBtnsLink' => 'Button looks → the list of apps',
+                'sbBtnsHint' => 'The name, emoji, colour, layout and hiding of the support page buttons:',
+                'sbBtnsLink' => 'Button looks → support page',
                 'svcBtnOrderInvalid' => 'Each button\'s order must be a number from 1 to 99',
                 'svcDelivery' => 'Config delivery',
                 'svcDeliverySub' => 'Per panel: mode 1 = one full message (with a QR if on), mode 2 = a config picker page',
