@@ -15,13 +15,25 @@ $logoPath = __DIR__ . '/assets/bot_logo.jpg';
 $hasLogo = is_array($setting) && (($setting['miniapp_bot_logo'] ?? '0') === '1') && is_file($logoPath);
 $cssV = (int) @filemtime(__DIR__ . '/assets/style.css');
 $qrV = (int) @filemtime(__DIR__ . '/assets/qrcode.js');
+$themeBgs = [
+    'royal'   => '#07080f',
+    'gold'    => '#0a0906',
+    'azure'   => '#f2f7ff',
+    'wealth'  => '#05110c',
+    'crimson' => '#0c0608',
+    'ocean'   => '#050c14',
+    'noir'    => '#060608',
+];
+$reqTheme = strtolower(trim((string) ($_GET['theme'] ?? ($setting['miniapp_theme'] ?? 'royal'))));
+$activeTheme = isset($themeBgs[$reqTheme]) ? $reqTheme : 'royal';
+$themeBg = $themeBgs[$activeTheme];
 ?>
 <!DOCTYPE html>
-<html lang="fa" dir="rtl">
+<html lang="fa" dir="rtl" data-theme="<?= htmlspecialchars($activeTheme) ?>">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
-  <meta name="theme-color" content="#07080f">
+  <meta name="theme-color" content="<?= htmlspecialchars($themeBg) ?>">
   <title><?= htmlspecialchars($brandName) ?></title>
   <script src="https://telegram.org/js/telegram-web-app.js"></script>
   <link rel="stylesheet" href="assets/style.css?v=<?= $cssV ?>">
@@ -147,7 +159,7 @@ $qrV = (int) @filemtime(__DIR__ . '/assets/qrcode.js');
             <div class="rs-stat-l" id="rsSoldLbl">فروش این دوره (حداقل)</div>
           </div>
         </div>
-        <div class="bar-track" style="margin-top:10px"><div class="bar-fill" id="rsQuotaBar" style="width:0%;background:linear-gradient(90deg,#8b5cf6,#38bdf8)"></div></div>
+        <div class="bar-track" style="margin-top:10px"><div class="bar-fill" id="rsQuotaBar" style="width:0%;background:var(--bar-grad)"></div></div>
         <div style="display:flex;justify-content:space-between;align-items:center;font-size:11px;color:var(--mute);margin-top:6px">
           <span id="rsQuotaHint">حداقل فروش الزامی برای حفظ پنل نمایندگی</span>
           <span id="rsQuotaPct" style="color:var(--gold2);font-weight:700">0%</span>
@@ -208,7 +220,7 @@ $qrV = (int) @filemtime(__DIR__ . '/assets/qrcode.js');
             <div id="rsPriceLbl">مبلغ کسر از اعتبار:</div>
             <div id="rsPriceSub" style="font-size:10px;color:var(--mute);margin-top:2px"></div>
           </div>
-          <strong id="rsPriceVal" style="color:#ddd6fe;text-align:end">—</strong>
+          <strong id="rsPriceVal" style="color:var(--label);text-align:end">—</strong>
         </div>
         <button type="button" class="btn btn-gold" style="width:100%;margin-top:10px" id="rsCreateBtn">ساخت فوری و دریافت لینک</button>
       </div>
@@ -298,9 +310,40 @@ $qrV = (int) @filemtime(__DIR__ . '/assets/qrcode.js');
 <script>
 (function () {
   var tg = window.Telegram && window.Telegram.WebApp ? window.Telegram.WebApp : null;
-  if (tg) {
-    try { tg.ready(); tg.expand(); tg.setHeaderColor('#07080f'); tg.setBackgroundColor('#07080f'); } catch (e) {}
+  var THEME_META = {
+    royal:   { bg: '#07080f', sw: 'linear-gradient(135deg,#8b5cf6,#07080f)' },
+    gold:    { bg: '#0a0906', sw: 'linear-gradient(135deg,#facc15,#0a0906)' },
+    azure:   { bg: '#f2f7ff', sw: 'linear-gradient(135deg,#2563eb,#f2f7ff)' },
+    wealth:  { bg: '#05110c', sw: 'linear-gradient(135deg,#10b981,#d4af37)' },
+    crimson: { bg: '#0c0608', sw: 'linear-gradient(135deg,#f43f5e,#0c0608)' },
+    ocean:   { bg: '#050c14', sw: 'linear-gradient(135deg,#06b6d4,#050c14)' },
+    noir:    { bg: '#060608', sw: 'linear-gradient(135deg,#e2e8f0,#060608)' }
+  };
+  var THEME_KEYS = ['royal', 'gold', 'azure', 'wealth', 'crimson', 'ocean', 'noir'];
+  function applyUserTheme(key, persist) {
+    if (!THEME_META[key]) key = 'royal';
+    document.documentElement.setAttribute('data-theme', key);
+    var bg = THEME_META[key].bg;
+    var mt = document.querySelector('meta[name="theme-color"]');
+    if (mt) mt.content = bg;
+    if (tg) {
+      try { tg.setHeaderColor(bg); tg.setBackgroundColor(bg); } catch (e) {}
+    }
+    if (persist) {
+      try { localStorage.setItem('royalv_ma_theme', key); } catch (e) {}
+    }
   }
+  var initialTheme = document.documentElement.getAttribute('data-theme') || 'royal';
+  try {
+    var savedTheme = localStorage.getItem('royalv_ma_theme');
+    if (savedTheme && THEME_META[savedTheme] && !/[?&]theme=/.test(location.search)) {
+      initialTheme = savedTheme;
+    }
+  } catch (e) {}
+  if (tg) {
+    try { tg.ready(); tg.expand(); } catch (e) {}
+  }
+  applyUserTheme(initialTheme, false);
 
   var state = { data: null, tab: 'home', svcFilter: 'all', histTab: 'payments', lang: 'fa', rsCatalog: null, rsMode: 'plan' };
   var I18N = {
@@ -355,6 +398,8 @@ $qrV = (int) @filemtime(__DIR__ . '/assets/qrcode.js');
       delivBulkCreated: '{n} اکانت ساخته شد و به فروش دوره اضافه شد ✓',
       delivPartialWarn: '⚠️ {f} مورد ساخته نشد و مبلغ آن به اعتبار شما برگشت داده شد.',
       invitedListTitle: 'افراد دعوت‌شده توسط شما', noInvitedYet: 'هنوز کسی با لینک شما عضو نشده است.',
+      themeBoxTitle: '🎨 تم رنگی اپلیکیشن', themeChanged: 'تم رنگی تغییر کرد ✓',
+      themes: { royal: 'کهکشان', gold: 'طلای سیاه', azure: 'آسمان', wealth: 'زمرد سلطنتی', crimson: 'یاقوت شب', ocean: 'اقیانوس', noir: 'کربن' },
       roles: { f: 'کاربر عادی', n: 'نماینده سطح ۱', n2: 'نماینده پیشرفته' },
       st: { active: 'فعال', on_hold: 'در انتظار اتصال', limited: 'اتمام حجم', expired: 'منقضی', disabled: 'غیرفعال' },
       errAuth: 'لطفاً این صفحه را از داخل ربات تلگرام باز کنید.',
@@ -410,6 +455,8 @@ $qrV = (int) @filemtime(__DIR__ . '/assets/qrcode.js');
       delivBulkCreated: '{n} accounts created and added to your cycle sales ✓',
       delivPartialWarn: '⚠️ {f} failed and were automatically refunded to your credit.',
       invitedListTitle: 'People you invited', noInvitedYet: 'No one has joined with your link yet.',
+      themeBoxTitle: '🎨 App Color Theme', themeChanged: 'Theme updated ✓',
+      themes: { royal: 'Galaxy', gold: 'Black Gold', azure: 'Skyline', wealth: 'Royal Emerald', crimson: 'Night Ruby', ocean: 'Deep Ocean', noir: 'Carbon' },
       roles: { f: 'Member', n: 'Reseller L1', n2: 'Pro Reseller' },
       st: { active: 'Active', on_hold: 'On hold', limited: 'Limit reached', expired: 'Expired', disabled: 'Disabled' },
       errAuth: 'Please open this Mini App from inside the Telegram bot.',
@@ -678,6 +725,19 @@ $qrV = (int) @filemtime(__DIR__ . '/assets/qrcode.js');
       + '</div>'
       + phoneBlock
       + '</div>';
+    var curTh = document.documentElement.getAttribute('data-theme') || 'royal';
+    var thLabels = (I18N[state.lang] && I18N[state.lang].themes) || {};
+    html += '<div class="theme-box">'
+      + '<div class="theme-box-head"><span>' + tr('themeBoxTitle') + '</span></div>'
+      + '<div class="theme-pills">'
+      + THEME_KEYS.map(function (k) {
+          var on = k === curTh;
+          return '<button type="button" class="theme-pill' + (on ? ' active' : '') + '" data-pick-theme="' + k + '">'
+            + '<span class="theme-dot" style="background:' + THEME_META[k].sw + '"></span>'
+            + '<span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' + esc(thLabels[k] || k) + '</span>'
+            + '</button>';
+        }).join('')
+      + '</div></div>';
     if (p.referral_link) {
       var refList = Array.isArray(p.referrals) ? p.referrals : [];
       var refBadge = (p.referrals_count > 0)
@@ -1199,6 +1259,14 @@ $qrV = (int) @filemtime(__DIR__ . '/assets/qrcode.js');
     }
     var rv = ev.target.closest('[data-revoke]');
     if (rv) { openRevokeConfirm(rv.dataset.revoke); return; }
+    var pt = ev.target.closest('[data-pick-theme]');
+    if (pt) {
+      haptic();
+      applyUserTheme(pt.dataset.pickTheme, true);
+      openProfileSheet();
+      toast(tr('themeChanged'));
+      return;
+    }
     var sh = ev.target.closest('[data-share-ref]');
     if (sh && state.data && state.data.profile && state.data.profile.referral_link) {
       var shareUrl = 'https://t.me/share/url?url=' + encodeURIComponent(state.data.profile.referral_link)

@@ -1118,6 +1118,7 @@ if ($supportUrl === '' && $botUname !== '') {
 ma_json(true, [
     'brand' => [
         'name' => !empty($setting['miniapp_bot_name']) ? (string) $setting['miniapp_bot_name'] : 'RoyalV Shop',
+        'theme' => in_array((string) ($setting['miniapp_theme'] ?? 'royal'), ['royal', 'gold', 'azure', 'wealth', 'crimson', 'ocean', 'noir'], true) ? (string) $setting['miniapp_theme'] : 'royal',
         'has_logo' => $hasLogo,
         'logo_url' => $hasLogo ? ('assets/bot_logo.jpg?v=' . (int) @filemtime($logoPath)) : '',
         'bot_username' => $botUname,

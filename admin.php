@@ -5123,11 +5123,76 @@ if (!function_exists('miniapp_toggle_caption')) {
         return $caption;
     }
 }
+if (!function_exists('miniapp_themes_catalog')) {
+    function miniapp_themes_catalog($textbotlang)
+    {
+        $k = $textbotlang['keyboard'] ?? [];
+        return [
+            'royal'   => $k['miniAppThemeRoyal']   ?? '🟣 کهکشان (پیش‌فرض)',
+            'gold'    => $k['miniAppThemeGold']    ?? '🟡 طلای سیاه',
+            'azure'   => $k['miniAppThemeAzure']   ?? '🔵 آسمان (روشن)',
+            'wealth'  => $k['miniAppThemeWealth']  ?? '🟢 زمرد سلطنتی',
+            'crimson' => $k['miniAppThemeCrimson'] ?? '🔴 یاقوت شب',
+            'ocean'   => $k['miniAppThemeOcean']   ?? '🌊 اقیانوس',
+            'noir'    => $k['miniAppThemeNoir']    ?? '⚪️ کربن',
+        ];
+    }
+}
+if (!function_exists('miniapp_current_theme')) {
+    function miniapp_current_theme($setting)
+    {
+        $cur = strtolower(trim((string) ($setting['miniapp_theme'] ?? 'royal')));
+        $allowed = ['royal', 'gold', 'azure', 'wealth', 'crimson', 'ocean', 'noir'];
+        return in_array($cur, $allowed, true) ? $cur : 'royal';
+    }
+}
+if (!function_exists('miniapp_theme_keyboard')) {
+    function miniapp_theme_keyboard($setting, $textbotlang)
+    {
+        $cur = miniapp_current_theme($setting);
+        $list = miniapp_themes_catalog($textbotlang);
+        $rows = [];
+        $pair = [];
+        foreach ($list as $key => $label) {
+            $active = ($key === $cur);
+            $pair[] = [
+                'text' => ($active ? '✅ ' : '') . $label,
+                'callback_data' => 'miniappSetTheme_' . $key,
+                'style' => $active ? 'success' : 'primary',
+            ];
+            if (count($pair) === 2) {
+                $rows[] = $pair;
+                $pair = [];
+            }
+        }
+        if (!empty($pair)) {
+            $rows[] = $pair;
+        }
+        $rows[] = [['text' => $textbotlang['users']['backbtn'], 'callback_data' => 'miniappHubBack']];
+        return json_encode(['inline_keyboard' => $rows]);
+    }
+}
+if (!function_exists('miniapp_theme_caption')) {
+    function miniapp_theme_caption($setting, $textbotlang)
+    {
+        $cur = miniapp_current_theme($setting);
+        $list = miniapp_themes_catalog($textbotlang);
+        $curName = $list[$cur] ?? $cur;
+        $tpl = $textbotlang['keyboard']['miniAppThemeTitle']
+            ?? "🎨 <b>تم رنگی مینی‌اپ</b>\n\nتم فعال فعلی: <b>%s</b>\n\nیکی از تم‌های زیر را انتخاب کنید تا ظاهر مینی‌اپ برای تمام کاربران و نمایندگان تغییر کند:";
+        $cap = sprintf($tpl, htmlspecialchars((string) $curName, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8'));
+        if (!miniapp_installed()) {
+            $cap .= "\n\n" . $textbotlang['keyboard']['miniAppNotInstalled'];
+        }
+        return $cap;
+    }
+}
 if (!function_exists('miniapp_hub_keyboard')) {
     function miniapp_hub_keyboard($textbotlang)
     {
         return json_encode(['inline_keyboard' => [
             [['text' => $textbotlang['keyboard']['miniAppToggleBtn'], 'callback_data' => 'miniappHubToggle']],
+            [['text' => $textbotlang['keyboard']['miniAppThemeBtn'] ?? '🎨 تم رنگی مینی‌اپ', 'callback_data' => 'miniappHubTheme']],
             [['text' => $textbotlang['keyboard']['miniAppBrandingHubBtn'], 'callback_data' => 'miniappHubBranding']]
         ]]);
     }
@@ -15468,6 +15533,23 @@ SMS Forward پرداخت رو با پیامک واقعی بانک تایید م�
     }
     $setting = select("setting", "*", null, null, "select");
     Editmessagetext($from_id, $message_id, miniapp_toggle_caption($setting, $textbotlang, $miniAppInstructionText), miniapp_toggle_keyboard($setting, $textbotlang));
+} elseif ($datain == "miniappHubTheme" && $adminrulecheck['rule'] == "administrator") {
+    Editmessagetext($from_id, $message_id, miniapp_theme_caption($setting, $textbotlang), miniapp_theme_keyboard($setting, $textbotlang));
+} elseif (preg_match('/^miniappSetTheme_(royal|gold|azure|wealth|crimson|ocean|noir)$/', (string) $datain, $mtm) && $adminrulecheck['rule'] == "administrator") {
+    $newTheme = $mtm[1];
+    if (function_exists('addFieldToTable')) {
+        addFieldToTable("setting", "miniapp_theme", "royal", "VARCHAR(24)");
+    }
+    update("setting", "miniapp_theme", $newTheme);
+    $setting = select("setting", "*", null, null, "select", ['cache' => false]);
+    $themesMap = miniapp_themes_catalog($textbotlang);
+    $savedAlert = sprintf($textbotlang['keyboard']['miniAppThemeSaved'] ?? '🎨 تم مینی‌اپ تغییر کرد: %s', $themesMap[$newTheme] ?? $newTheme);
+    telegram('answerCallbackQuery', [
+        'callback_query_id' => $callback_query_id,
+        'text' => $savedAlert,
+        'show_alert' => false,
+    ]);
+    Editmessagetext($from_id, $message_id, miniapp_theme_caption($setting, $textbotlang), miniapp_theme_keyboard($setting, $textbotlang));
 } elseif ($datain == "miniappHubBranding" && $adminrulecheck['rule'] == "administrator") {
     Editmessagetext($from_id, $message_id, miniapp_branding_caption($setting, $textbotlang), miniapp_branding_keyboard($setting, $textbotlang));
 } elseif ($datain == "miniappHubBack" && $adminrulecheck['rule'] == "administrator") {

@@ -10508,6 +10508,20 @@ nowpayments.io
 
 از دکمه‌های زیر مدیریتش کنید:',
     'miniAppBrandingHubBtn' => '🎨 برندینگ مینی‌اپ',
+    'miniAppThemeBtn' => '🎨 تم رنگی مینی‌اپ',
+    'miniAppThemeTitle' => '🎨 <b>تم رنگی مینی‌اپ</b>
+
+تم فعال فعلی: <b>%s</b>
+
+یکی از تم‌های زیر را انتخاب کنید تا ظاهر مینی‌اپ برای همه کاربران و نمایندگان تغییر کند:',
+    'miniAppThemeSaved' => '🎨 تم مینی‌اپ فعال شد: %s',
+    'miniAppThemeRoyal' => '🟣 کهکشان (پیش‌فرض)',
+    'miniAppThemeGold' => '🟡 طلای سیاه',
+    'miniAppThemeAzure' => '🔵 آسمان (روشن)',
+    'miniAppThemeWealth' => '🟢 زمرد سلطنتی',
+    'miniAppThemeCrimson' => '🔴 یاقوت شب',
+    'miniAppThemeOcean' => '🌊 اقیانوس',
+    'miniAppThemeNoir' => '⚪️ کربن',
     'miniAppBrandingTitle' => '🎨 برندینگ مینی‌اپ
 
 لوگو و نامی که بالای صفحه مینی‌اپ (کنار پروفایل ربات) نمایش داده می‌شه رو از اینجا تنظیم کنید.
@@ -12546,18 +12560,6 @@ nowpayments.io
     'settingsThemeWarmSunsetDesc' => 'گرم · پرانرژی',
     'settingsThemeShab' => 'شب',
     'settingsThemeShabDesc' => 'پیش‌فرض · بنفش شب',
-    'settingsThemeObsidianGold' => 'طلایی مشکی',
-    'settingsThemeObsidianGoldDesc' => 'زرد طلایی · لوکس',
-    'settingsThemeNoirViolet' => 'بنفش مشکی',
-    'settingsThemeNoirVioletDesc' => 'تیره عمیق · مدرن',
-    'settingsThemeOldMoney' => 'سبز پولداری',
-    'settingsThemeOldMoneyDesc' => 'سبز یشمی · طلایی',
-    'settingsThemeCrimsonNoir' => 'یاقوتی مشکی',
-    'settingsThemeCrimsonNoirDesc' => 'قرمز یاقوتی · جسور',
-    'settingsThemeAzureWhite' => 'آبی و سفید',
-    'settingsThemeAzureWhiteDesc' => 'تمیز · آبی رویال',
-    'settingsThemeRosePorcelain' => 'رز سفید',
-    'settingsThemeRosePorcelainDesc' => 'روشن · صورتی عمیق',
     'settingsTitle' => 'تنظیمات',
     'settingsWebServer' => 'سرور وب',
     'userActionInvalidOperation' => 'عملیات نامعتبر است.',

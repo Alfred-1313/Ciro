@@ -3,12 +3,10 @@
 (function () {
     var bg = {
         shab: '#0f0f13', navy: '#0F172A', purple: '#180D2E', emerald: '#0A1F1C',
-        sunset: '#1A0D0D', slate: '#080808', gold: '#0B0A08', royal: '#07070D',
-        wealth: '#06140E', crimson: '#0D0709',
-        light: '#F1F5F9', linen: '#FAF7F2', mint: '#F0FDF4', lavender: '#FAF5FF',
-        azure: '#F5F9FF', rose: '#FFF5F7'
+        sunset: '#1A0D0D', slate: '#080808', light: '#F1F5F9',
+        linen: '#FAF7F2', mint: '#F0FDF4', lavender: '#FAF5FF'
     };
-    var light = { light: 1, linen: 1, mint: 1, lavender: 1, azure: 1, rose: 1 };
+    var light = { light: 1, linen: 1, mint: 1, lavender: 1 };
     var store = {
         get: function (k) { try { return window.localStorage.getItem(k); } catch (e) { return null; } },
         set: function (k, v) { try { window.localStorage.setItem(k, v); } catch (e) { } }

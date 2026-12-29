@@ -280,6 +280,7 @@ timeauto_not_verify,status_keyboard_config,cron_status
         addFieldToTable("setting", "miniapp_status", "offminiapp", "VARCHAR(20)");
         addFieldToTable("setting", "miniapp_bot_logo", "0", "VARCHAR(10)");
         addFieldToTable("setting", "miniapp_bot_name", "", "VARCHAR(60)");
+        addFieldToTable("setting", "miniapp_theme", "royal", "VARCHAR(24)");
         addFieldToTable("setting", "keyboardmain", $keyboardmain, "TEXT");
         // Every language but Persian keeps its own main menu here; Persian
         // stays in keyboardmain above, so an existing bot's menu carries over
