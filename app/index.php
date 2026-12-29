@@ -180,8 +180,9 @@ $themeBg = $themeBgs[$activeTheme];
           <button type="button" class="seg-tab" data-rsmode="custom" id="rsTabCustom">🎚 حجم دلخواه</button>
         </div>
         <div class="rs-field" id="rsPlanWrap">
-          <label class="rs-label" for="rsProdSel" id="rsProdLbl">انتخاب حجم و پلن</label>
-          <select class="rs-select" id="rsProdSel"></select>
+          <label class="rs-label" id="rsProdLbl">انتخاب حجم و پلن</label>
+          <input type="hidden" id="rsProdSel" value="">
+          <div class="rs-plan-grid" id="rsPlanGrid"></div>
         </div>
         <div class="hidden" id="rsCustomWrap">
           <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">
@@ -982,10 +983,26 @@ $themeBg = $themeBgs[$activeTheme];
     document.getElementById('rsPanelWrap').classList.toggle('hidden', panels.length <= 1);
 
     var prods = filteredRsProducts();
-    prSel.innerHTML = prods.map(function (pr) {
-      var info = pr.volume_gb + ' GB · ' + (pr.days > 0 ? pr.days + 'd' : tr('unlimited'));
-      return '<option value="' + esc(pr.code) + '">' + esc(pr.name) + ' (' + esc(info) + ' — ' + fmtNum(pr.price) + ')</option>';
-    }).join('');
+    var oldCode = prSel.value;
+    if (!oldCode || !prods.some(function (x) { return x.code === oldCode; })) {
+      prSel.value = prods.length ? prods[0].code : '';
+    }
+    var curCode = prSel.value;
+    var grid = document.getElementById('rsPlanGrid');
+    if (grid) {
+      grid.innerHTML = prods.length ? prods.map(function (pr) {
+        var on = pr.code === curCode;
+        var volLbl = pr.volume_gb > 0 ? (fmtNum(pr.volume_gb) + ' GB') : tr('unlimited');
+        var durLbl = pr.days > 0
+          ? (state.lang === 'fa' ? (fmtNum(pr.days) + ' روزه') : (fmtNum(pr.days) + 'd'))
+          : tr('unlimited');
+        return '<button type="button" class="rs-plan-card' + (on ? ' active' : '') + '" data-plan-code="' + esc(pr.code) + '">'
+          + '<span class="rs-plan-check">✓</span>'
+          + '<div class="rs-plan-top"><span class="rs-plan-vol">' + esc(volLbl) + '</span><span class="rs-plan-dur">' + esc(durLbl) + '</span></div>'
+          + '<div class="rs-plan-price">' + fmtNum(pr.price) + ' ' + tr('toman') + '</div>'
+          + '</button>';
+      }).join('') : '<div style="grid-column:1/-1;text-align:center;color:var(--mute);font-size:12px;padding:10px">' + tr('rsNoCatalog') + '</div>';
+    }
 
     var curP = currentRsPanel();
     var cvol = curP ? curP.cvol : null;
@@ -1223,7 +1240,6 @@ $themeBg = $themeBgs[$activeTheme];
   document.getElementById('svcSearch').addEventListener('input', renderServices);
   document.getElementById('rsCrmSearch').addEventListener('input', renderResellerTab);
   document.getElementById('rsPanelSel').addEventListener('change', renderResellerCatalog);
-  document.getElementById('rsProdSel').addEventListener('change', updateRsPricePreview);
   document.getElementById('rsCustomGb').addEventListener('input', updateRsPricePreview);
   document.getElementById('rsQtyIn').addEventListener('input', updateRsPricePreview);
   document.querySelectorAll('.rs-qty-pill').forEach(function (b) {
@@ -1259,6 +1275,16 @@ $themeBg = $themeBgs[$activeTheme];
     }
     var rv = ev.target.closest('[data-revoke]');
     if (rv) { openRevokeConfirm(rv.dataset.revoke); return; }
+    var pc = ev.target.closest('[data-plan-code]');
+    if (pc) {
+      haptic();
+      document.getElementById('rsProdSel').value = pc.dataset.planCode;
+      document.querySelectorAll('.rs-plan-card').forEach(function (el) {
+        el.classList.toggle('active', el.dataset.planCode === pc.dataset.planCode);
+      });
+      updateRsPricePreview();
+      return;
+    }
     var pt = ev.target.closest('[data-pick-theme]');
     if (pt) {
       haptic();

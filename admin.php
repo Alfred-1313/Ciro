@@ -5210,6 +5210,45 @@ if (!function_exists('miniapp_hub_caption')) {
         return $cap;
     }
 }
+if (!function_exists('miniapp_sync_bot_avatar')) {
+    function miniapp_sync_bot_avatar()
+    {
+        global $APIKEY;
+        $me = telegram('getMe', []);
+        $botId = $me['result']['id'] ?? null;
+        if (!$botId) {
+            return false;
+        }
+        $photos = telegram('getUserProfilePhotos', ['user_id' => $botId, 'limit' => 1]);
+        $sizes = $photos['result']['photos'][0] ?? [];
+        if (empty($sizes) || !is_array($sizes)) {
+            return false;
+        }
+        $best = end($sizes);
+        $fid = $best['file_id'] ?? '';
+        if ($fid === '') {
+            return false;
+        }
+        $resp = getFileddire($fid);
+        if (empty($resp['ok']) || empty($resp['result']['file_path'])) {
+            return false;
+        }
+        $fileUrl = "https://api.telegram.org/file/bot$APIKEY/" . $resp['result']['file_path'];
+        $content = @file_get_contents($fileUrl);
+        if (!is_string($content) || $content === '') {
+            return false;
+        }
+        $dir = dirname(miniapp_logo_path());
+        if (!is_dir($dir) && !@mkdir($dir, 0755, true)) {
+            return false;
+        }
+        if (@file_put_contents(miniapp_logo_path(), $content) === false) {
+            return false;
+        }
+        update("setting", "miniapp_bot_logo", "1");
+        return true;
+    }
+}
 if (!function_exists('miniapp_branding_keyboard')) {
     function miniapp_branding_keyboard($setting, $textbotlang)
     {
@@ -5217,6 +5256,7 @@ if (!function_exists('miniapp_branding_keyboard')) {
         $hasName = !empty($setting['miniapp_bot_name']);
         $buttons = [
             [['text' => $textbotlang['keyboard']['miniAppSetLogoBtn'], 'callback_data' => 'miniappSetLogo']],
+            [['text' => $textbotlang['keyboard']['miniAppUseBotAvatarBtn'] ?? '🤖 استفاده از عکس پروفایل ربات', 'callback_data' => 'miniappUseBotAvatar']],
             [['text' => $textbotlang['keyboard']['miniAppSetNameBtn'], 'callback_data' => 'miniappSetName']]
         ];
         if ($hasLogo || $hasName) {
@@ -15519,10 +15559,18 @@ SMS Forward پرداخت رو با پیامک واقعی بانک تایید م�
     }
     update("setting", "miniapp_status", $miniapp_new_status);
     if ($miniapp_new_status === 'onminiapp' && !empty($domainhosts)) {
+        if (!miniapp_has_logo($setting)) {
+            miniapp_sync_bot_avatar();
+        }
+        $menuLabel = 'Panel';
+        $rawBrand = trim((string) ($setting['miniapp_bot_name'] ?? ''));
+        if ($rawBrand !== '' && preg_match('/^[A-Za-z0-9]{2,10}/', $rawBrand, $bm)) {
+            $menuLabel = $bm[0];
+        }
         telegram('setChatMenuButton', [
             'menu_button' => json_encode([
                 'type' => 'web_app',
-                'text' => '📱 پنل کاربری',
+                'text' => $menuLabel,
                 'web_app' => ['url' => "https://{$domainhosts}/app/"],
             ], JSON_UNESCAPED_UNICODE),
         ]);
@@ -15557,6 +15605,15 @@ SMS Forward پرداخت رو با پیامک واقعی بانک تایید م�
 } elseif ($datain == "miniappSetLogo" && $adminrulecheck['rule'] == "administrator") {
     sendmessage($from_id, $textbotlang['keyboard']['miniAppAskLogo'], $backadmin, 'HTML');
     step("miniapp_setlogo", $from_id);
+} elseif ($datain == "miniappUseBotAvatar" && $adminrulecheck['rule'] == "administrator") {
+    $syncOk = miniapp_sync_bot_avatar();
+    $setting = select("setting", "*", null, null, "select", ['cache' => false]);
+    telegram('answerCallbackQuery', [
+        'callback_query_id' => $callback_query_id,
+        'text' => $syncOk ? ($textbotlang['keyboard']['miniAppLogoSaved'] ?? '🖼 لوگو ذخیره شد') : ($textbotlang['keyboard']['miniAppLogoFailed'] ?? '❌ خطا در دریافت عکس پروفایل ربات'),
+        'show_alert' => !$syncOk,
+    ]);
+    Editmessagetext($from_id, $message_id, miniapp_branding_caption($setting, $textbotlang), miniapp_branding_keyboard($setting, $textbotlang));
 } elseif ($datain == "miniappSetName" && $adminrulecheck['rule'] == "administrator") {
     sendmessage($from_id, $textbotlang['keyboard']['miniAppAskName'], $backadmin, 'HTML');
     step("miniapp_setname", $from_id);

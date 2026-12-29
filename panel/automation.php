@@ -12,7 +12,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $action = (string) ($_POST['action'] ?? '');
 
     if ($action === 'save_rule') {
-        $rk = (($_POST['rule_key'] ?? '') === 'winback_30d') ? 'winback_30d' : 'test_no_buy';
+        $rkRaw = (string) ($_POST['rule_key'] ?? '');
+        $rk = in_array($rkRaw, ['test_no_buy', 'winback_30d', 'winback_60d'], true) ? $rkRaw : 'test_no_buy';
         $ok = growth_save_rule($rk, [
             'enabled' => !empty($_POST['enabled']) ? 1 : 0,
             'delay_hours' => max(1, (int) ($_POST['delay_hours'] ?? 24)),
@@ -28,7 +29,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         ]);
         flash($ok ? 'success' : 'error', $ok ? $t['gaSaved'] : $t['rrErrDb']);
     } elseif ($action === 'run_now') {
-        $rk = (($_POST['rule_key'] ?? '') === 'winback_30d') ? 'winback_30d' : 'test_no_buy';
+        $rkRaw = (string) ($_POST['rule_key'] ?? '');
+        $rk = in_array($rkRaw, ['test_no_buy', 'winback_30d', 'winback_60d'], true) ? $rkRaw : 'test_no_buy';
         $res = growth_cron_run(false, 25, $rk);
         flash('success', strtr($t['gaRunDone'], [
             '{sent}' => (string) $res['sent'],
@@ -50,10 +52,12 @@ include __DIR__ . '/inc/layout_head.php';
 ?>
 
 <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(360px,1fr));gap:16px;margin-bottom:18px">
-  <?php foreach (['test_no_buy', 'winback_30d'] as $rk):
+  <?php foreach (['test_no_buy', 'winback_30d', 'winback_60d'] as $rk):
     $r = $rules[$rk];
     $elig = growth_eligible_count($rk);
-    $rTitle = $rk === 'test_no_buy' ? $t['gaRuleTestTitle'] : $t['gaRuleWinbackTitle'];
+    $rTitle = $rk === 'test_no_buy'
+        ? $t['gaRuleTestTitle']
+        : ($rk === 'winback_60d' ? ($t['gaRuleWinback60Title'] ?? 'بازگشت مشتریان غیرفعال ۲ ماهه (خریداران قبلی)') : $t['gaRuleWinbackTitle']);
   ?>
   <div class="card fade-up">
     <div class="card-head">
@@ -167,7 +171,7 @@ include __DIR__ . '/inc/layout_head.php';
             $stCls = $lg['status'] === 'sent' ? 'tag-ok' : ($lg['status'] === 'blocked' ? 'tag-warn' : 'tag-no');
           ?>
             <tr>
-              <td><?= htmlspecialchars($lg['rule_key'] === 'test_no_buy' ? $t['gaRuleTestTitle'] : $t['gaRuleWinbackTitle']) ?></td>
+              <td><?= htmlspecialchars($lg['rule_key'] === 'test_no_buy' ? $t['gaRuleTestTitle'] : ($lg['rule_key'] === 'winback_60d' ? ($t['gaRuleWinback60Title'] ?? 'بازگشت ۲ ماهه') : $t['gaRuleWinbackTitle'])) ?></td>
               <td><a href="user.php?id=<?= urlencode((string) $lg['id_user']) ?>" class="cm" style="color:var(--ac)"><?= htmlspecialchars((string) $lg['id_user']) ?></a></td>
               <td><?= $lg['discount_code'] !== '' ? '<code dir="ltr">' . htmlspecialchars((string) $lg['discount_code']) . '</code>' : '—' ?></td>
               <td><span class="tag <?= $stCls ?>"><?= htmlspecialchars((string) $lg['status']) ?></span></td>

@@ -51,12 +51,15 @@ if (!function_exists('growth_ensure_schema')) {
             $defaultTestEn = "Hi {name} 👋\n\nHope you enjoyed your free trial! Here is a personal <b>{value}</b> discount for your first purchase:\n\n🎟 Code: <code>{code}</code>\n⏳ Valid for: <b>{hours}h</b>";
             $defaultWbFa = "سلام {name} عزیز 👋\n\nمدتی هست که از ما اشتراک تهیه نکردید؛ برای بازگشت شما یک کد تخفیف ویژه <b>{value}</b> فعال کردیم:\n\n🎟 کد تخفیف: <code>{code}</code>\n⏳ اعتبار: <b>{hours} ساعت</b>\n\n<blockquote>روی دکمه زیر بزنید تا کد به‌صورت خودکار روی حسابتان اعمال شود.</blockquote>";
             $defaultWbEn = "Hi {name} 👋\n\nWe miss you! Here is a personal <b>{value}</b> welcome-back discount:\n\n🎟 Code: <code>{code}</code>\n⏳ Valid for: <b>{hours}h</b>";
+            $defaultWb60Fa = "سلام {name} عزیز 👋\n\nبیش از ۲ ماه از آخرین خریدتون می‌گذره و خیلی دلمون براتون تنگ شده! برای بازگشت شما یه کد تخفیف ویژه <b>{value}</b> فعال کردیم:\n\n🎟 کد تخفیف: <code>{code}</code>\n⏳ اعتبار: <b>{hours} ساعت</b>\n\n<blockquote>روی دکمه زیر بزنید تا کد به‌صورت خودکار روی حسابتان اعمال شود.</blockquote>";
+            $defaultWb60En = "Hi {name} 👋\n\nIt's been over 2 months since your last order! Here is a special <b>{value}</b> comeback discount:\n\n🎟 Code: <code>{code}</code>\n⏳ Valid for: <b>{hours}h</b>";
 
             $seed = $pdo->prepare("INSERT IGNORE INTO growth_automation_rules
                 (rule_key, enabled, delay_hours, max_age_days, cooldown_days, discount_enabled, discount_mode, discount_value, discount_valid_hours, discount_product, message_fa, message_en, updated_at)
                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)");
-            $seed->execute(['test_no_buy', 0, 24, 7, 365, 1, 'percent', 15, 24, 'all', $defaultTestFa, $defaultTestEn, $now]);
-            $seed->execute(['winback_30d', 0, 720, 90, 45, 1, 'percent', 25, 48, 'all', $defaultWbFa, $defaultWbEn, $now]);
+            $seed->execute(['test_no_buy', 0, 24, 7, 365, 1, 'percent', 20, 48, 'all', $defaultTestFa, $defaultTestEn, $now]);
+            $seed->execute(['winback_30d', 0, 720, 59, 45, 1, 'percent', 20, 48, 'all', $defaultWbFa, $defaultWbEn, $now]);
+            $seed->execute(['winback_60d', 0, 1440, 180, 60, 1, 'percent', 30, 48, 'all', $defaultWb60Fa, $defaultWb60En, $now]);
         } catch (Throwable $e) {
             error_log('growth_ensure_schema: ' . $e->getMessage());
         }
@@ -68,7 +71,7 @@ if (!function_exists('growth_get_rule')) {
     {
         growth_ensure_schema();
         global $pdo;
-        $key = $ruleKey === 'winback_30d' ? 'winback_30d' : 'test_no_buy';
+        $key = in_array($ruleKey, ['test_no_buy', 'winback_30d', 'winback_60d'], true) ? $ruleKey : 'test_no_buy';
         try {
             $st = $pdo->prepare("SELECT * FROM growth_automation_rules WHERE rule_key = ? LIMIT 1");
             $st->execute([$key]);
@@ -96,13 +99,13 @@ if (!function_exists('growth_get_rule')) {
         return [
             'rule_key' => $key,
             'enabled' => 0,
-            'delay_hours' => $key === 'winback_30d' ? 720 : 24,
-            'max_age_days' => $key === 'winback_30d' ? 90 : 7,
-            'cooldown_days' => $key === 'winback_30d' ? 45 : 365,
+            'delay_hours' => $key === 'winback_60d' ? 1440 : ($key === 'winback_30d' ? 720 : 24),
+            'max_age_days' => $key === 'winback_60d' ? 180 : ($key === 'winback_30d' ? 59 : 7),
+            'cooldown_days' => $key === 'winback_60d' ? 60 : ($key === 'winback_30d' ? 45 : 365),
             'discount_enabled' => 1,
             'discount_mode' => 'percent',
-            'discount_value' => $key === 'winback_30d' ? 25.0 : 15.0,
-            'discount_valid_hours' => $key === 'winback_30d' ? 48 : 24,
+            'discount_value' => $key === 'winback_60d' ? 30.0 : 20.0,
+            'discount_valid_hours' => 48,
             'discount_product' => 'all',
             'message_fa' => '',
             'message_en' => '',
@@ -117,6 +120,7 @@ if (!function_exists('growth_get_all_rules')) {
         return [
             'test_no_buy' => growth_get_rule('test_no_buy'),
             'winback_30d' => growth_get_rule('winback_30d'),
+            'winback_60d' => growth_get_rule('winback_60d'),
         ];
     }
 }
@@ -126,7 +130,7 @@ if (!function_exists('growth_save_rule')) {
     {
         growth_ensure_schema();
         global $pdo;
-        $key = $ruleKey === 'winback_30d' ? 'winback_30d' : 'test_no_buy';
+        $key = in_array($ruleKey, ['test_no_buy', 'winback_30d', 'winback_60d'], true) ? $ruleKey : 'test_no_buy';
         $cur = growth_get_rule($key);
         $enabled = array_key_exists('enabled', $data) ? ((int) $data['enabled'] ? 1 : 0) : $cur['enabled'];
         $delayHours = max(1, (int) ($data['delay_hours'] ?? $cur['delay_hours']));
@@ -228,7 +232,8 @@ if (!function_exists('growth_eligible_users')) {
                 return $st->fetchAll(PDO::FETCH_ASSOC);
             }
 
-            // winback_30d
+            // winback_30d & winback_60d — STRICTLY requires at least one previous paid purchase (INNER JOIN invoice with price > 0 and != usertest)
+            $rk = $rule['rule_key'];
             $sql = "SELECT u.id, u.username, u.first_name, u.namecustom, u.lang,
                            MAX(CAST(ip.time_sell AS UNSIGNED)) AS last_buy_ts
                 FROM user u
@@ -247,7 +252,7 @@ if (!function_exists('growth_eligible_users')) {
                   )
                   AND NOT EXISTS (
                       SELECT 1 FROM growth_automation_log gl
-                      WHERE gl.rule_key = 'winback_30d'
+                      WHERE gl.rule_key = :rk
                         AND gl.id_user = u.id
                         AND gl.sent_at >= :cooldown_ts
                   )
@@ -255,7 +260,7 @@ if (!function_exists('growth_eligible_users')) {
                 HAVING last_buy_ts BETWEEN :min_ts AND :max_ts
                 LIMIT $limit";
             $st = $pdo->prepare($sql);
-            $st->execute([':cooldown_ts' => $cooldownTs, ':min_ts' => $minTs, ':max_ts' => $maxTs]);
+            $st->execute([':rk' => $rk, ':cooldown_ts' => $cooldownTs, ':min_ts' => $minTs, ':max_ts' => $maxTs]);
             return $st->fetchAll(PDO::FETCH_ASSOC);
         } catch (Throwable $e) {
             error_log('growth_eligible_users: ' . $e->getMessage());
@@ -286,7 +291,7 @@ if (!function_exists('growth_cron_run')) {
             }
             $summary['rules_run']++;
             $targets = growth_eligible_users($rule['rule_key'], $batchLimit);
-            $prefix = $rule['rule_key'] === 'winback_30d' ? 'WB' : 'TS';
+            $prefix = $rule['rule_key'] === 'winback_60d' ? 'W6' : ($rule['rule_key'] === 'winback_30d' ? 'WB' : 'TS');
 
             foreach ($targets as $u) {
                 $uid = (string) $u['id'];
@@ -583,17 +588,22 @@ if (!function_exists('growth_ga_hub_payload')) {
         $rules = growth_get_all_rules();
         $t1 = $rules['test_no_buy'];
         $t2 = $rules['winback_30d'];
+        $t3 = $rules['winback_60d'];
         $e1 = growth_eligible_count('test_no_buy');
         $e2 = growth_eligible_count('winback_30d');
+        $e3 = growth_eligible_count('winback_60d');
         $d1 = $t1['enabled'] ? '🟢' : '🔴';
         $d2 = $t2['enabled'] ? '🟢' : '🔴';
+        $d3 = $t3['enabled'] ? '🟢' : '🔴';
         $txt = "⏰ <b>اتوماسیون بازگشت مشتری</b>\n\n"
-            . "• {$d1} <b>تست رایگان بدون خرید</b> ({$e1} نفر واجد شرایط)\n"
-            . "• {$d2} <b>بازگشت مشتریان غیرفعال</b> ({$e2} نفر واجد شرایط)\n\n"
+            . "• {$d1} <b>خرید اول (تست رایگان بدون خرید)</b> ({$e1} نفر واجد شرایط)\n"
+            . "• {$d2} <b>بازگشت مشتریان غیرفعال (۱ ماه)</b> ({$e2} نفر واجد شرایط)\n"
+            . "• {$d3} <b>بازگشت مشتریان غیرفعال (۲ ماه — خریداران قبلی)</b> ({$e3} نفر واجد شرایط)\n\n"
             . "<blockquote>هر قانون را برای خاموش/روشن کردن، ویرایش متن (با ایموجی پریمیوم) یا اجرای دستی انتخاب کنید.</blockquote>";
         $kb = json_encode(['inline_keyboard' => [
-            [['text' => "{$d1} پیگیری تست رایگان بدون خرید ({$e1})", 'callback_data' => 'gaadm:rule:test_no_buy']],
-            [['text' => "{$d2} بازگشت مشتریان غیرفعال ({$e2})", 'callback_data' => 'gaadm:rule:winback_30d']],
+            [['text' => "{$d1} خرید اول / تست بدون خرید ({$e1})", 'callback_data' => 'gaadm:rule:test_no_buy']],
+            [['text' => "{$d2} بازگشت ۱ ماهه ({$e2})", 'callback_data' => 'gaadm:rule:winback_30d']],
+            [['text' => "{$d3} بازگشت ۲ ماهه — خریداران قبلی ({$e3})", 'callback_data' => 'gaadm:rule:winback_60d']],
             [['text' => '🔙 بازگشت به مرکز رشد', 'callback_data' => 'ghub:home']],
         ]], JSON_UNESCAPED_UNICODE);
         return [$txt, $kb];
@@ -604,7 +614,9 @@ if (!function_exists('growth_ga_rule_payload')) {
     function growth_ga_rule_payload(string $key): array
     {
         $r = growth_get_rule($key);
-        $title = $key === 'winback_30d' ? 'بازگشت مشتریان غیرفعال' : 'پیگیری تست رایگان بدون خرید';
+        $title = $key === 'winback_60d'
+            ? 'بازگشت مشتریان غیرفعال ۲ ماهه (خریداران قبلی)'
+            : ($key === 'winback_30d' ? 'بازگشت مشتریان غیرفعال ۱ ماهه' : 'پیگیری تست رایگان / خرید اول');
         $elig = growth_eligible_count($key);
         $valStr = $r['discount_mode'] === 'fixed' ? number_format((float) $r['discount_value']) . ' تومان' : rtrim(rtrim(number_format((float) $r['discount_value'], 2, '.', ''), '0'), '.') . '%';
         $txt = "⏰ <b>{$title}</b>\n\n"
@@ -812,33 +824,33 @@ if (!function_exists('growth_admin_dispatch')) {
             Editmessagetext($from_id, $message_id, $cap, $kb, 'HTML');
             return true;
         }
-        if (preg_match('/^gaadm:rule:(test_no_buy|winback_30d)$/', $datain, $m)) {
+        if (preg_match('/^gaadm:rule:(test_no_buy|winback_30d|winback_60d)$/', $datain, $m)) {
             step('home', $from_id);
             [$cap, $kb] = growth_ga_rule_payload($m[1]);
             Editmessagetext($from_id, $message_id, $cap, $kb, 'HTML');
             return true;
         }
-        if (preg_match('/^gaadm:tog:(test_no_buy|winback_30d):(enabled|discount_enabled)$/', $datain, $m)) {
+        if (preg_match('/^gaadm:tog:(test_no_buy|winback_30d|winback_60d):(enabled|discount_enabled)$/', $datain, $m)) {
             $r = growth_get_rule($m[1]);
             growth_save_rule($m[1], [$m[2] => (int) $r[$m[2]] === 1 ? 0 : 1]);
             [$cap, $kb] = growth_ga_rule_payload($m[1]);
             Editmessagetext($from_id, $message_id, $cap, $kb, 'HTML');
             return true;
         }
-        if (preg_match('/^gaadm:run:(test_no_buy|winback_30d)$/', $datain, $m)) {
+        if (preg_match('/^gaadm:run:(test_no_buy|winback_30d|winback_60d)$/', $datain, $m)) {
             $res = growth_cron_run(false, 25, $m[1]);
             telegram('answerCallbackQuery', ['callback_query_id' => $callback_query_id, 'text' => "ارسال: {$res['sent']} | بلاک: {$res['blocked']} | خطا: {$res['failed']}", 'show_alert' => true]);
             [$cap, $kb] = growth_ga_rule_payload($m[1]);
             Editmessagetext($from_id, $message_id, $cap, $kb, 'HTML');
             return true;
         }
-        if (preg_match('/^gaadm:edit:(test_no_buy|winback_30d):(delay_hours|discount_value|discount_valid_hours|message_fa|message_en)$/', $datain, $m)) {
+        if (preg_match('/^gaadm:edit:(test_no_buy|winback_30d|winback_60d):(delay_hours|discount_value|discount_valid_hours|message_fa|message_en)$/', $datain, $m)) {
             update('user', 'Processing_value', json_encode(['key' => $m[1], 'field' => $m[2]]), 'id', (string) $from_id);
             step('gaadm_edit', $from_id);
             $prompts = [
-                'delay_hours' => '⏳ تاخیر ارسال را به ساعت بفرستید (مثلاً 24 یا 720):',
+                'delay_hours' => '⏳ تاخیر ارسال را به ساعت بفرستید (مثلاً 24 یا 720 یا 1440):',
                 'discount_value' => '💰 مقدار تخفیف را بفرستید (درصد یا مبلغ ثابت):',
-                'discount_valid_hours' => '⏱ مدت اعتبار کد تخفیف را به ساعت بفرستید (مثلاً 24):',
+                'discount_valid_hours' => '⏱ مدت اعتبار کد تخفیف را به ساعت بفرستید (مثلاً 48):',
                 'message_fa' => "📝 متن جدید <b>فارسی</b> را بفرستید (پشتیبانی از HTML و ایموجی پریمیوم).\nمتغیرها: <code>{name}</code> <code>{code}</code> <code>{value}</code> <code>{hours}</code>",
                 'message_en' => "📝 متن جدید <b>انگلیسی</b> را بفرستید.\nمتغیرها: <code>{name}</code> <code>{code}</code> <code>{value}</code> <code>{hours}</code>",
             ];
@@ -847,7 +859,8 @@ if (!function_exists('growth_admin_dispatch')) {
         }
         if ($stepNow === 'gaadm_edit' && $text !== '') {
             $ctx = json_decode((string) ($user['Processing_value'] ?? ''), true) ?: [];
-            $rk = (($ctx['key'] ?? '') === 'winback_30d') ? 'winback_30d' : 'test_no_buy';
+            $rkRaw = (string) ($ctx['key'] ?? '');
+            $rk = in_array($rkRaw, ['test_no_buy', 'winback_30d', 'winback_60d'], true) ? $rkRaw : 'test_no_buy';
             $field = (string) ($ctx['field'] ?? '');
             if (in_array($field, ['message_fa', 'message_en'], true)) {
                 $richText = function_exists('topup_caption_text_from_update') ? topup_caption_text_from_update($text, $update) : $text;
