@@ -1508,4 +1508,18 @@ return [
             . "<blockquote>📊 <b>Stats, nightly report &amp; stability fixes</b>\n"
             . "Separated currencies cleanly in period stats and nightly reports, added all gateways (including Tronado &amp; HooshPay), hardened <code>/sub/</code> endpoint validation, and made top-up discount awarding idempotent per order.</blockquote>",
     ],
+    [
+        'n' => 94,
+        'date' => '2026-12-29',
+        'fa' => "<blockquote>🎨 <b>۶ تم رنگی جدید برای وب‌پنل مدیریت</b>\n"
+            . "۶ تم تازه برای وب‌پنل اضافه شد (۴ تم تیره: طلایی مشکی، بنفش مشکی، سبز پولداری، یاقوتی مشکی + ۲ تم روشن: آبی و سفید، رز سفید)؛ تم فعلی وب‌پنل بدون تغییر می‌مونه تا خودت انتخاب کنی.\n"
+            . "🌐 پنل وب: <code>تنظیمات ← ظاهر</code></blockquote>\n\n"
+            . "<blockquote>🧭 <b>انتخاب مرحله‌ای کانال و نسخه دقیق در /update</b>\n"
+            . "در دستور <code>/update</code> (و <code>⚙️ تنظیمات عمومی ← 🔄 آپدیت ربات</code>) اول کانال (<code>latest</code> یا <code>pr-release</code>) رو انتخاب می‌کنی، بعد لیست نسخه‌های منتشرشدهٔ همون کانال رو می‌بینی و دقیقاً به همون نسخه آپدیت می‌کنی.</blockquote>",
+        'en' => "<blockquote>🎨 <b>6 new color themes for the Web Panel</b>\n"
+            . "Added 6 new Web Panel themes (4 dark: Obsidian Gold, Noir Violet, Old Money Green, Crimson Noir + 2 light: Azure White, Rose Porcelain); your current theme stays unchanged until you pick one.\n"
+            . "🌐 Web panel: <code>Settings → Appearance</code></blockquote>\n\n"
+            . "<blockquote>🧭 <b>Step-by-step channel &amp; exact version picker in /update</b>\n"
+            . "In <code>/update</code> (<code>⚙️ General settings → 🔄 Update bot</code>), pick a channel (<code>latest</code> or <code>pr-release</code>), browse its published releases, and update to that exact version.</blockquote>",
+    ],
 ];
