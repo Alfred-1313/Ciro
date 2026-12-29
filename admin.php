@@ -325,6 +325,7 @@ if (!function_exists('um_tab')) {
                 $rows[] = [$b($k['baseVolumePrice'], "setvolumesrc_{$id}"), $b($k['baseTimePrice'], "settimepricesrc_{$id}")];
                 $rows[] = [$b($k['hidePanelForAgent'], "hidepanel_{$id}", 'danger'), $b($k['showHiddenPanels'], "removehide_{$id}", 'success')];
                 $rows[] = [$b($k['agentExpireTime'], "expireset_{$id}")];
+                $rows[] = [$b($tx['Admin']['ResellerRules']['userQuotaBtn'], "rradm:user:{$id}")];
             }
         } else {
             $lang = in_array($u['lang'] ?? '', panel_langs(), true) ? $u['lang'] : 'fa';
@@ -8067,6 +8068,18 @@ if (function_exists('rbsvc_admin_dispatch') && rbsvc_admin_dispatch()) {
 }
 // directpay.php: 💳 پرداخت مستقیم - its switch in 🛒 وضعیت قابلیت‌های فروشگاه and its settings hub
 if (function_exists('dpay_admin_dispatch') && dpay_admin_dispatch()) {
+    return;
+}
+// product_discounts.php: 🎟 کد تخفیف اختصاصی محصولات (multiple codes per product)
+if (function_exists('pdisc_admin_dispatch') && pdisc_admin_dispatch()) {
+    return;
+}
+// reseller_rules.php: 👑 قوانین اعتبار و سهمیه فروش نمایندگان
+if (function_exists('rrule_admin_dispatch') && rrule_admin_dispatch()) {
+    return;
+}
+// growth_automation.php: 🚀 مرکز رشد، تبلیغات، اتوماسیون و ارسال همگانی هوشمند
+if (function_exists('growth_admin_dispatch') && growth_admin_dispatch()) {
     return;
 }
 // backup_import.php: 📥 a backup handed to the bot (🗄 تنظیمات بکاپ) - one
@@ -17713,6 +17726,9 @@ SMS Forward پرداخت رو با پیامک واقعی بانک تایید م�
     update("user", "expire", null, "id", $id_user);
     $stmt = $pdo->prepare("DELETE FROM Requestagent WHERE id = :mp7");
     $stmt->execute([':mp7' => $id_user]);
+    if (function_exists('rrule_on_agent_deactivated')) {
+        rrule_on_agent_deactivated((string) $id_user);
+    }
     step('home', $from_id);
     um_info_kb_edit($from_id, $message_id, $id_user, 'agent', $textbotlang);
 } elseif (preg_match('/addagent_(\w+)/', $datain, $dataget)) {
@@ -17735,6 +17751,9 @@ SMS Forward پرداخت رو با پیامک واقعی بانک تایید م�
     sendmessage($from_id, $textbotlang['Admin']['agent']['userAgented'], $keyboardadmin, 'HTML');
     update("user", "expire", null, "id", $user['Processing_value']);
     update("user", "agent", $text, "id", $user['Processing_value']);
+    if (function_exists('rrule_on_agent_activated')) {
+        rrule_on_agent_activated((string) $user['Processing_value'], (string) $text, true);
+    }
     step('home', $from_id);
 } elseif (preg_match('/Percentlow_(\w+)/', $datain, $dataget)) {
     $id_user = $dataget[1];
@@ -18573,9 +18592,15 @@ if ($datain == "settimecornremove" && $adminrulecheck['rule'] == "administrator"
 } elseif (preg_match('/rejectrequesta_(\w+)/', $datain, $datagetr)) {
     $id_user = $datagetr[1];
     $request_agent = select("Requestagent", "*", "id", $id_user, "select");
-    update("Requestagent", "status", "reject", "id", $id_user);
-    $userinfo = select("user", "*", "id", $id_user, "select");
-    wallet_credit($id_user, $setting['agentreqprice']);
+    if (!$request_agent) {
+        telegram('answerCallbackQuery', array(
+            'callback_query_id' => $callback_query_id,
+            'text' => $textbotlang['keyboard']['requestNotFound'],
+            'show_alert' => true,
+            'cache_time' => 5,
+        ));
+        return;
+    }
     if ($request_agent['status'] == "reject" || $request_agent['status'] == "accept") {
         telegram('answerCallbackQuery', array(
             'callback_query_id' => $callback_query_id,
@@ -18584,6 +18609,16 @@ if ($datain == "settimecornremove" && $adminrulecheck['rule'] == "administrator"
             'cache_time' => 5,
         ));
         return;
+    }
+    update("Requestagent", "status", "reject", "id", $id_user);
+    $userinfo = select("user", "*", "id", $id_user, "select");
+    if (!array_key_exists('fee_paid', $request_agent) || $request_agent['fee_paid'] === null) {
+        $rrRefund = (float) ($setting['agentreqprice'] ?? 0);
+    } else {
+        $rrRefund = (float) $request_agent['fee_paid'];
+    }
+    if ($rrRefund > 0) {
+        wallet_credit($id_user, $rrRefund);
     }
     $keyboardreject = json_encode([
         'inline_keyboard' => [
@@ -18595,8 +18630,9 @@ if ($datain == "settimecornremove" && $adminrulecheck['rule'] == "administrator"
     sendmessage($id_user, payer_texts($id_user)['users']['agent']['requestRejected'], null, 'HTML');
     $textrequestagent = sprintf($textbotlang['Admin']['agent']['requestNotice'], $id_user, $request_agent['username'], $request_agent['Description']);
     Editmessagetext($from_id, $message_id, $textrequestagent, $keyboardreject);
-} elseif (preg_match('/addagentrequest_(\w+)/', $datain, $datagetr)) {
-    $id_user = $datagetr[1];
+} elseif (preg_match('/^addagentrequest_(force_)?(\w+)/', $datain, $datagetr)) {
+    $rrForceApprove = ($datagetr[1] === 'force_');
+    $id_user = $datagetr[2];
     $request_agent = select("Requestagent", "*", "id", $id_user, "select");
     if (!$request_agent) {
         telegram('answerCallbackQuery', array(
@@ -18616,7 +18652,37 @@ if ($datain == "settimecornremove" && $adminrulecheck['rule'] == "administrator"
         ));
         return;
     }
-    $defaultAgentType = 'n';
+    $defaultAgentType = in_array($request_agent['type'] ?? '', ['n', 'n2'], true) ? $request_agent['type'] : 'n';
+    if (!$rrForceApprove && function_exists('rrule_get_tier')) {
+        $rrCfg = rrule_get_tier($defaultAgentType);
+        if (($rrCfg['activation_mode'] ?? 'credit') === 'credit' && (int) ($rrCfg['min_activation_balance'] ?? 0) > 0) {
+            $rrUser = select("user", "*", "id", $id_user, "select", ['cache' => false]);
+            $rrBal = is_array($rrUser) ? (float) ($rrUser['Balance'] ?? 0) : 0.0;
+            if ($rrBal < (int) $rrCfg['min_activation_balance']) {
+                $rrWarnMsg = strtr(
+                    (string) ($textbotlang['Admin']['ResellerRules']['approveInsufficientWarn'] ?? "⚠️ <b>هشدار کمبود اعتبار</b>\nموجودی فعلی کاربر ({balance}) کمتر از حداقل اعتبار مورد نیاز ({required}) است.\nآیا با این حال تایید شود؟"),
+                    [
+                        '{balance}' => rrule_format_money($rrBal, 'fa'),
+                        '{required}' => rrule_format_money($rrCfg['min_activation_balance'], 'fa'),
+                    ]
+                );
+                $rrWarnKb = json_encode([
+                    'inline_keyboard' => [
+                        [['text' => (string) ($textbotlang['Admin']['ResellerRules']['forceApproveBtn'] ?? '✅ تایید اجباری با وجود کمبود اعتبار'), 'callback_data' => 'addagentrequest_force_' . $id_user]],
+                        [['text' => $textbotlang['users']['agent']['rejectrequest'], 'callback_data' => 'rejectrequesta_' . $id_user]],
+                    ]
+                ], JSON_UNESCAPED_UNICODE);
+                sendmessage($from_id, $rrWarnMsg, $rrWarnKb, 'HTML');
+                telegram('answerCallbackQuery', array(
+                    'callback_query_id' => $callback_query_id,
+                    'text' => (string) ($textbotlang['Admin']['ResellerRules']['approveInsufficientAlert'] ?? 'موجودی کاربر کمتر از حداقل اعتبار است!'),
+                    'show_alert' => true,
+                    'cache_time' => 5,
+                ));
+                return;
+            }
+        }
+    }
     $agentTypeLabels = [
         'n' => $textbotlang['keyboard']['normalAgent'],
         'n2' => $textbotlang['keyboard']['advancedAgent'],
@@ -18625,6 +18691,9 @@ if ($datain == "settimecornremove" && $adminrulecheck['rule'] == "administrator"
     update("Requestagent", "type", $defaultAgentType, "id", $id_user);
     update("user", "agent", $defaultAgentType, "id", $id_user);
     update("user", "expire", null, "id", $id_user);
+    if (function_exists('rrule_on_agent_activated')) {
+        rrule_on_agent_activated((string) $id_user, $defaultAgentType, true);
+    }
     bottext_extras_key_hint('users.agent.requestApproved');
     sendmessage($id_user, payer_texts($id_user)['users']['agent']['requestApproved'], null, 'HTML');
     sendmessage($from_id, $textbotlang['Admin']['agent']['userAgented'], $keyboardadmin, 'HTML');
@@ -18672,6 +18741,9 @@ if ($datain == "settimecornremove" && $adminrulecheck['rule'] == "administrator"
     }
     update("user", "agent", $selectedType, "id", $id_user);
     update("Requestagent", "type", $selectedType, "id", $id_user);
+    if (function_exists('rrule_on_agent_activated')) {
+        rrule_on_agent_activated((string) $id_user, (string) $selectedType, false);
+    }
     $request_agent = select("Requestagent", "*", "id", $id_user, "select");
     if ($request_agent) {
         $agentTypeButtons = [];

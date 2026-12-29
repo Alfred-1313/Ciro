@@ -111,6 +111,7 @@ if (isset($_GET['delete'])) {
 
 $view = in_array($_GET['view'] ?? '', panel_langs(), true) ? $_GET['view'] : '';
 $products = array_values(array_filter(db_fetchAll($pdo, "SELECT * FROM product ORDER BY id"), fn($p) => $view === '' || web_lang_has($p['lang'] ?? 'all', $view)));
+$pdiscCounts = function_exists('pdisc_counts_by_product') ? pdisc_counts_by_product() : [];
 $agentLabels = ['f' => $t['prodAgentF'], 'n' => $t['prodAgentN'], 'n2' => $t['prodAgentN2']];
 $curByLang = [];
 foreach (panel_langs() as $code) {
@@ -131,6 +132,7 @@ echo web_lang_assets();
   <div style="display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end">
     <?php /* the same page as 🎨 شخصی‌سازی ← محصولات, for the tab shown here */ ?>
     <a class="btn btn-ghost" href="looks.php?<?= http_build_query(['lang' => $view !== '' ? $view : 'fa', 'kind' => 'product']) ?>"><?= htmlspecialchars($t['prodLayoutBtn']) ?></a>
+    <a class="btn btn-ghost" href="product_discounts.php"><?= icon('ticket', 14) ?> <?= htmlspecialchars($t['pdiscPageTitle']) ?></a>
     <button class="btn btn-primary" onclick="openProduct(null)"><?= icon('plus', 14) ?> <?= $t['productAddProductBtn'] ?></button>
   </div>
 </div>
@@ -180,6 +182,9 @@ echo web_lang_assets();
               <td class="cf"><?= htmlspecialchars($agentLabels[$p['agent'] ?? 'f'] ?? ($p['agent'] ?? '')) ?></td>
               <td>
                 <div style="display:flex;gap:5px">
+                  <?php $pdCnt = $pdiscCounts[(string) ($p['code_product'] ?? '')] ?? 0; ?>
+                  <a href="product_discounts.php?<?= http_build_query(['product' => (string) ($p['code_product'] ?? '')]) ?>"
+                    class="btn btn-ghost btn-sm" title="<?= htmlspecialchars($t['pdiscProductBtn']) ?>"><?= icon('ticket', 13) ?> <?= $pdCnt ?></a>
                   <button class="btn btn-ghost btn-sm btn-icon" title="<?= htmlspecialchars($t['productEditBtn']) ?>"
                     onclick="openProduct(<?= htmlspecialchars(json_encode($p, JSON_UNESCAPED_UNICODE), ENT_QUOTES) ?>)"><?= icon('edit', 13) ?></button>
                   <a href="product.php?<?= http_build_query(['delete' => (int) $p['id'], '_csrf' => csrf_token(), 'view' => $view ?: null]) ?>"

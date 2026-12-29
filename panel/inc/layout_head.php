@@ -19,9 +19,14 @@ $navItem = fn(string $href, string $key, string $title, string $icon, string $la
 $pageTitlePlain = ui_plain((string) $pageTitle);
 $manageItems = [
   $navItem('users.php', 'users', $navT['layoutPageTitleUsers'], 'users', $navT['layoutMenuSectionMain']),
+  $navItem('resellers.php', 'resellers', $navT['rrPageTitle'], 'crown', $navT['rrPageTitle']),
+  $navItem('campaigns.php', 'campaigns', $navT['campPageTitle'], 'trending-up', $navT['campPageTitle']),
+  $navItem('automation.php', 'automation', $navT['gaPageTitle'], 'alarm-clock', $navT['gaPageTitle']),
+  $navItem('broadcast.php', 'broadcast', $navT['bcPageTitle'], 'send', $navT['bcPageTitle']),
   $navItem('invoice.php', 'invoice', $navT['layoutPageTitleInvoice'], 'invoice', $navT['layoutMenuSectionManagement']),
   $navItem('service.php', 'service', $navT['layoutPageTitleService'], 'shield-check', $navT['layoutMenuSectionFinancial']),
   $navItem('product.php', 'product', $navT['layoutPageTitleProduct'], 'package', $navT['layoutMenuSectionSystem']),
+  $navItem('product_discounts.php', 'product_discounts', $navT['pdiscPageTitle'], 'ticket', $navT['pdiscPageTitle']),
   $navItem('servers.php', 'servers', $navT['srvPageTitle'], 'server', $navT['srvPageTitle']),
   // 🖥 نودهای ربکا: only where there is a Rebecca panel
   ...((function_exists('rbn_panels') && rbn_panels()) ? [$navItem('nodes.php', 'nodes', $navT['rbnPageTitle'], 'network', $navT['rbnPageTitle'])] : []),

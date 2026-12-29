@@ -352,6 +352,7 @@ if ($adminrulecheck['rule'] == "administrator") {
             [['text' => $textbotlang['keyboard']['supportSection']]],
             [['text' => $textbotlang['keyboard']['botReport']], ['text' => $textbotlang['keyboard']['panelFeatures']]],
             [['text' => $textbotlang['keyboard']['generalSettings']], ['text' => $textbotlang['keyboard']['pendingReceipts']]],
+            [['text' => $textbotlang['Admin']['GrowthHub']['btn']]],
             [['text' => $textbotlang['bottext']['open_button']]],
             [['text' => $textbotlang['users']['backbtn']]]
         ],
@@ -430,6 +431,7 @@ $setting_panel = json_encode([
         [['text' => $textbotlang['keyboard']['adminSection']]],
         [['text' => $textbotlang['keyboard']['setTestAccountLimitAll']]],
         [['text' => $textbotlang['keyboard']['backupSettingsBtn']], ['text' => $textbotlang['keyboard']['phpMyAdminBtn']]],
+        [['text' => $textbotlang['Admin']['ResellerRules']['btn']]],
         [['text' => $textbotlang['keyboard']['agentMembershipFee']], ['text' => $textbotlang['keyboard']['qrBackground']]],
         [['text' => $textbotlang['keyboard']['reWebhookAgentBots']]],
         [['text' => $textbotlang['keyboard']['cronStatus']], ['text' => $textbotlang['keyboard']['updateBotBtn']]],
@@ -656,6 +658,7 @@ $keyboard_shop_manage = json_encode([
         [['text' => $textbotlang['keyboard']['editProduct']], ['text' => $textbotlang['keyboard']['deleteProduct']]],
         [['text' => $textbotlang['keyboard']['increaseGroupPrice']], ['text' => $textbotlang['keyboard']['decreaseGroupPrice']]],
         [['text' => $textbotlang['Admin']['MoveProd']['hubBtn']]],
+        [['text' => $textbotlang['Admin']['ProductDiscount']['btn']]],
         [['text' => $textbotlang['keyboard']['backToShopMenu']]]
     ],
     'resize_keyboard' => true
@@ -2759,6 +2762,8 @@ function keyboard_list_text($lang, $groupFilter = null)
             'msmore' => 'groupMsMoreCaption',
             'cvol' => 'groupCvolCaption',
             'cvolpieces' => 'groupCvolPiecesCaption',
+            'pdisc' => 'groupPdiscCaption',
+            'rrule' => 'groupRruleCaption',
         ][$groupFilter] ?? 'groupBuyflowCaption';
         $bt_caption_tpl = isset($bt_payg_subs[$groupFilter]) ? $bt_payg_subs[$groupFilter]['caption'] : $textbotlang['bottext'][$bt_captionKey];
         $bt_caption = strtr($bt_caption_tpl, ['{lang}' => $textbotlang['bottext']['langs'][$lang] ?? $lang]);
@@ -2896,6 +2901,8 @@ function keyboard_list_text($lang, $groupFilter = null)
             'home_features:verify' => ['verify', 'groupVerifyLabel'],
             'home_features:wheel' => ['wheel', 'groupWheelLabel'],
             'home_features:referral' => ['referral', 'groupReferralLabel'],
+            'home_features:pdisc' => ['pdisc', 'groupPdiscLabel'],
+            'home_features:rrule' => ['rrule', 'groupRruleLabel'],
         ] as $bt_sec_owner => $bt_sec_group) {
             // one section may own several group rows, so the key carries the
             // section before the ":" and stays unique in this map

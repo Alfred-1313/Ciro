@@ -785,9 +785,15 @@ try {
         gateway varchar(100) NULL,
         paid varchar(100) NULL,
         bonus varchar(100) NULL,
-        used_at varchar(50) NULL)");
+        used_at varchar(50) NULL,
+        id_order varchar(128) NULL DEFAULT '')");
         if (!$result) {
             echo "table topup_discount_use" . implode(' ', $pdo->errorInfo());
+        }
+    } else {
+        $Check_filde = $pdo->query("SHOW COLUMNS FROM topup_discount_use LIKE 'id_order'");
+        if ($Check_filde->rowCount() != 1) {
+            $pdo->query("ALTER TABLE topup_discount_use ADD id_order VARCHAR(128) NULL DEFAULT ''");
         }
     }
 } catch (Exception $e) {
@@ -1048,6 +1054,56 @@ try {
 } catch (Exception $e) {
     file_put_contents('error_log', $e->getMessage());
 }
+//----------------------- [ Per-Product Discount Codes ] --------------------- //
+try {
+    $pdo->exec("CREATE TABLE IF NOT EXISTS product_discount_codes (
+        id INT AUTO_INCREMENT PRIMARY KEY,
+        code VARCHAR(64) NOT NULL,
+        code_product VARCHAR(100) NOT NULL DEFAULT 'all',
+        mode VARCHAR(16) NOT NULL DEFAULT 'percent',
+        value DECIMAL(18,2) NOT NULL DEFAULT 0,
+        limit_total INT NOT NULL DEFAULT 0,
+        used_count INT NOT NULL DEFAULT 0,
+        limit_per_user INT NOT NULL DEFAULT 1,
+        expiry INT NOT NULL DEFAULT 0,
+        first_buy_only TINYINT(1) NOT NULL DEFAULT 0,
+        agent_scope VARCHAR(32) NOT NULL DEFAULT 'all',
+        apply_scope VARCHAR(16) NOT NULL DEFAULT 'both',
+        enabled TINYINT(1) NOT NULL DEFAULT 1,
+        created_at INT NOT NULL DEFAULT 0,
+        UNIQUE KEY uq_pdisc_code_prod (code, code_product),
+        KEY idx_pdisc_prod (code_product),
+        KEY idx_pdisc_code (code)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
+
+    $pdo->exec("CREATE TABLE IF NOT EXISTS product_discount_uses (
+        id INT AUTO_INCREMENT PRIMARY KEY,
+        discount_id INT NOT NULL,
+        code VARCHAR(64) NOT NULL,
+        code_product VARCHAR(100) NOT NULL,
+        id_user VARCHAR(64) NOT NULL,
+        id_invoice VARCHAR(128) NOT NULL DEFAULT '',
+        action_type VARCHAR(16) NOT NULL DEFAULT 'buy',
+        original_price DECIMAL(18,2) NOT NULL DEFAULT 0,
+        discount_amount DECIMAL(18,2) NOT NULL DEFAULT 0,
+        final_price DECIMAL(18,2) NOT NULL DEFAULT 0,
+        used_at INT NOT NULL DEFAULT 0,
+        KEY idx_pdisc_use_du (discount_id, id_user),
+        KEY idx_pdisc_use_inv (id_invoice)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
+
+    $pdo->exec("CREATE TABLE IF NOT EXISTS product_discount_pending (
+        id_user VARCHAR(64) PRIMARY KEY,
+        discount_id INT NOT NULL DEFAULT 0,
+        code VARCHAR(64) NOT NULL DEFAULT '',
+        code_product VARCHAR(100) NOT NULL DEFAULT '',
+        action_type VARCHAR(16) NOT NULL DEFAULT 'buy',
+        prompt_msg_id INT NOT NULL DEFAULT 0,
+        set_at INT NOT NULL DEFAULT 0
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
+} catch (Exception $e) {
+    file_put_contents('error_log', $e->getMessage());
+}
 //-----------------------------------------------------------------
 try {
     $result = $pdo->query("SHOW TABLES LIKE 'affiliates'");
@@ -1261,9 +1317,103 @@ try {
         }
     } else {
         ensureTableUtf8mb4('Requestagent');
+        addFieldToTable('Requestagent', 'fee_paid', null, 'BIGINT NULL');
     }
 } catch (Exception $e) {
     file_put_contents('error_log Requestagent', $e->getMessage());
+}
+//----------------------- [ Reseller Credit & Quota Rules ] --------------------- //
+try {
+    $pdo->exec("CREATE TABLE IF NOT EXISTS reseller_tier_settings (
+        tier VARCHAR(16) PRIMARY KEY,
+        request_enabled TINYINT(1) NOT NULL DEFAULT 1,
+        activation_mode VARCHAR(16) NOT NULL DEFAULT 'credit',
+        min_activation_balance BIGINT UNSIGNED NOT NULL DEFAULT 0,
+        auto_activate TINYINT(1) NOT NULL DEFAULT 0,
+        quota_enabled TINYINT(1) NOT NULL DEFAULT 0,
+        quota_days INT UNSIGNED NOT NULL DEFAULT 30,
+        quota_min_gb DECIMAL(12,2) NOT NULL DEFAULT 0,
+        warn_days_before INT UNSIGNED NOT NULL DEFAULT 3,
+        low_credit_threshold BIGINT UNSIGNED NOT NULL DEFAULT 0,
+        updated_at INT UNSIGNED NOT NULL DEFAULT 0
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
+
+    $pdo->exec("CREATE TABLE IF NOT EXISTS reseller_quota_state (
+        id_user VARCHAR(100) PRIMARY KEY,
+        tier VARCHAR(16) NOT NULL DEFAULT 'n',
+        period_start INT UNSIGNED NOT NULL DEFAULT 0,
+        period_end INT UNSIGNED NOT NULL DEFAULT 0,
+        custom_min_gb DECIMAL(12,2) NULL DEFAULT NULL,
+        custom_days INT UNSIGNED NULL DEFAULT NULL,
+        exempt TINYINT(1) NOT NULL DEFAULT 0,
+        warned_cycle_end INT UNSIGNED NOT NULL DEFAULT 0,
+        cycles_passed INT UNSIGNED NOT NULL DEFAULT 0,
+        last_checked_at INT UNSIGNED NOT NULL DEFAULT 0,
+        low_credit_warned_at INT UNSIGNED NOT NULL DEFAULT 0,
+        updated_at INT UNSIGNED NOT NULL DEFAULT 0,
+        INDEX idx_rr_period_end (period_end)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
+
+    addFieldToTable('reseller_tier_settings', 'low_credit_threshold', '0', 'BIGINT UNSIGNED');
+    addFieldToTable('reseller_quota_state', 'low_credit_warned_at', '0', 'INT UNSIGNED');
+
+    if (function_exists('rrule_ensure_schema')) {
+        rrule_ensure_schema();
+    }
+} catch (Exception $e) {
+    file_put_contents('error_log reseller_rules', $e->getMessage());
+}
+//----------------------- [ Ad Campaigns & Growth Automation ] --------------------- //
+try {
+    $pdo->exec("CREATE TABLE IF NOT EXISTS ad_campaigns (
+        id INT AUTO_INCREMENT PRIMARY KEY,
+        slug VARCHAR(48) NOT NULL,
+        title VARCHAR(180) NOT NULL DEFAULT '',
+        channel_type VARCHAR(32) NOT NULL DEFAULT 'channel_post',
+        ad_spend BIGINT UNSIGNED NOT NULL DEFAULT 0,
+        clicks INT UNSIGNED NOT NULL DEFAULT 0,
+        notes TEXT NULL,
+        enabled TINYINT(1) NOT NULL DEFAULT 1,
+        created_at INT UNSIGNED NOT NULL DEFAULT 0,
+        UNIQUE KEY uq_ad_camp_slug (slug)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
+    addFieldToTable('user', 'source_campaign', null, 'VARCHAR(64) NULL');
+    addFieldToTable('user', 'source_campaign_at', '0', 'INT UNSIGNED');
+
+    $pdo->exec("CREATE TABLE IF NOT EXISTS growth_automation_rules (
+        rule_key VARCHAR(32) PRIMARY KEY,
+        enabled TINYINT(1) NOT NULL DEFAULT 0,
+        delay_hours INT UNSIGNED NOT NULL DEFAULT 24,
+        max_age_days INT UNSIGNED NOT NULL DEFAULT 7,
+        cooldown_days INT UNSIGNED NOT NULL DEFAULT 30,
+        discount_enabled TINYINT(1) NOT NULL DEFAULT 1,
+        discount_mode VARCHAR(16) NOT NULL DEFAULT 'percent',
+        discount_value DECIMAL(12,2) NOT NULL DEFAULT 15,
+        discount_valid_hours INT UNSIGNED NOT NULL DEFAULT 24,
+        discount_product VARCHAR(100) NOT NULL DEFAULT 'all',
+        message_fa TEXT NULL,
+        message_en TEXT NULL,
+        updated_at INT UNSIGNED NOT NULL DEFAULT 0
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
+
+    $pdo->exec("CREATE TABLE IF NOT EXISTS growth_automation_log (
+        id INT AUTO_INCREMENT PRIMARY KEY,
+        rule_key VARCHAR(32) NOT NULL,
+        id_user VARCHAR(64) NOT NULL,
+        discount_code VARCHAR(64) NOT NULL DEFAULT '',
+        sent_at INT UNSIGNED NOT NULL DEFAULT 0,
+        status VARCHAR(24) NOT NULL DEFAULT 'sent',
+        KEY idx_ga_rule_user (rule_key, id_user, sent_at)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
+
+    if (function_exists('camp_ensure_schema')) {
+        camp_ensure_schema();
+    }
+    if (function_exists('growth_ensure_schema')) {
+        growth_ensure_schema();
+    }
+} catch (Exception $e) {
+    file_put_contents('error_log growth_suite', $e->getMessage());
 }
 try {
     $result = $pdo->query("SHOW TABLES LIKE 'topicid'");
