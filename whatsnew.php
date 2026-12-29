@@ -1464,4 +1464,48 @@ return [
             . "• <code>@username</code> when the customer has one.\n"
             . "• Otherwise a clickable link with their name that opens their Telegram DM directly.</blockquote>",
     ],
+    [
+        'n' => 93,
+        'date' => '2026-12-29',
+        'fa' => "<blockquote>🔀 <b>انتخاب کانال آپدیت (Latest و PR Release)</b>\n"
+            . "از این نسخه در دستور <code>/update</code> (و <code>⚙️ تنظیمات عمومی ← 🔄 آپدیت ربات</code>) و همچنین در اسکریپت نصب (<code>--channel latest|pr</code> یا منوی تعاملی) می‌تونی بین نسخهٔ اصلی (<code>Latest</code>) و نسخهٔ آزمایشی (<code>PR Release</code>) جابه‌جا بشی. نسخهٔ پیش‌فرض همیشه <code>Latest</code> می‌مونه و بکاپ قبل از آپدیت و بازگشت به نسخهٔ قبل هم عین قبل فعاله.</blockquote>\n\n"
+            . "<blockquote>📱 <b>مینی‌اپ فروشگاهی و پنل نماینده (به‌همراه ۷ تم رنگی)</b>\n"
+            . "مینی‌اپ فروشگاهی (<code>/app/</code>) با داشبورد مشتری، مدیریت سرویس‌ها، تمدید، لینک اشتراک و QR، کیف پول و بخش اختصاصی نماینده اضافه شد (در حالت پیش‌فرض خاموشه و تا خودت روشنش نکنی تغییری توی ربات نمیده).\n"
+            . "📍 مسیر ربات: <code>⚙️ تنظیمات عمومی ← 📱 تنظیمات مینی‌اپ</code>\n"
+            . "🌐 پنل وب: <code>تنظیمات ← 📱 مینی‌اپ</code></blockquote>\n\n"
+            . "<blockquote>🎟 <b>کد تخفیف اختصاصی هر محصول (خرید و تمدید)</b>\n"
+            . "می‌تونی برای هر محصول (یا همهٔ محصولات) کد تخفیف درصدی یا ثابت با سقف کل، سقف هر کاربر، محدودیت زبان، سطح کاربری، فقط خرید اول، ساخت گروهی و لینک فعال‌سازی خودکار بسازی. کد تخفیف فقط بعد از انجام موفق خرید یا تمدید مصرف می‌شه (پیش‌فرض خاموش).\n"
+            . "📍 مسیر ربات: <code>🏬 تنظیمات فروشگاه ← 🎟 کد تخفیف محصولات</code>\n"
+            . "🌐 پنل وب: <code>کد تخفیف محصولات</code> | 🎨 شخصی‌سازی: <code>🎟 پیام‌های کد تخفیف محصولات</code></blockquote>\n\n"
+            . "<blockquote>👑 <b>قوانین اعتبار و حداقل فروش نمایندگان</b>\n"
+            . "می‌تونی برای سطح‌های نمایندگی <code>n</code> و <code>n2</code> حداقل اعتبار خرید، فعال‌سازی فوری یا دستی، حداقل فروش دوره‌ای (گیگ در دوره)، معافیت نفربه‌نفر و گزارش هفتگی تنظیم کنی (پیش‌فرض خاموش تا روند فعلی نمایندگی بدون تغییر بمونه).\n"
+            . "📍 مسیر ربات: <code>⚙️ تنظیمات عمومی ← 👑 قوانین نمایندگی</code>\n"
+            . "🌐 پنل وب: <code>نمایندگان</code> | 🎨 شخصی‌سازی: <code>👑 پیام‌های اعتبار و حداقل فروش نمایندگی</code></blockquote>\n\n"
+            . "<blockquote>📈 <b>مرکز رشد: ردیابی کمپین، اتوماسیون بازگشت و پیام همگانی هوشمند</b>\n"
+            . "ساخت لینک تبلیغاتی (<code>?start=camp_...</code>) با آمار استارت، تست، خریدار، نرخ تبدیل و ROAS (پیش‌فرض خاموش)، پیگیری خودکار تست بدون خرید و مشتریان غیرفعال همراه با کد تخفیف یک‌بارمصرف (کرون اختصاصی <code>growth</code> در <code>⏱ وضعیت کرون‌ها</code>)، و ارسال همگانی هدفمند به سگمنت‌های کاربری.\n"
+            . "📍 مسیر ربات: <code>پنل ادمین ← 🚀 مرکز رشد و تبلیغات</code>\n"
+            . "🌐 پنل وب: <code>کمپین‌ها</code> · <code>اتوماسیون بازگشت</code> · <code>پیام همگانی هوشمند</code></blockquote>\n\n"
+            . "<blockquote>📊 <b>بهبود آمار بازه‌ای، گزارش شبانه و اصلاحات پایداری</b>\n"
+            . "گزارش آمار بازه‌ای و گزارش شبانه با تفکیک دقیق ارزها (تومان و دلار قاطی نمی‌شن)، نمایش همهٔ درگاه‌ها (از جمله Tronado و HooshPay)، بهبود امنیت لینک <code>/sub/</code> و جلوگیری از دوباره‌شماری هدیهٔ تخفیف شارژ.</blockquote>",
+        'en' => "<blockquote>🔀 <b>Release channel selector (Latest vs PR Release)</b>\n"
+            . "In <code>/update</code> (<code>⚙️ General settings → 🔄 Update bot</code>) and <code>install.sh</code> (<code>--channel latest|pr</code> or interactive menu), you can now choose between <code>Latest</code> and <code>PR Release</code>. <code>Latest</code> stays the default, with full pre-update snapshots and rollback.</blockquote>\n\n"
+            . "<blockquote>📱 <b>Shop &amp; Reseller Telegram Mini App (7 themes)</b>\n"
+            . "Added the customer &amp; reseller Mini App (<code>/app/</code>) with service controls, renewals, subscription QR, wallet and reseller creation (OFF by default until enabled).\n"
+            . "📍 Bot: <code>⚙️ General settings → 📱 Mini App Settings</code>\n"
+            . "🌐 Web panel: <code>Settings → 📱 Mini App</code></blockquote>\n\n"
+            . "<blockquote>🎟 <b>Per-product discount codes (buy &amp; renew)</b>\n"
+            . "Create percentage or fixed product coupons with total/per-user limits, language scope, user tier, first-buy-only, bulk generation, and auto-apply deep-links. Codes are reserved on gateway checkout and consumed only after successful delivery (OFF by default).\n"
+            . "📍 Bot: <code>🏬 Shop settings → 🎟 Product discount codes</code>\n"
+            . "🌐 Web panel: <code>Product discounts</code> | 🎨 Customize: <code>🎟 Product discount messages</code></blockquote>\n\n"
+            . "<blockquote>👑 <b>Reseller credit &amp; minimum sales rules</b>\n"
+            . "Configure minimum purchasing credit, instant or manual activation, periodic minimum sales quotas (GB per cycle), per-reseller overrides/exemptions, and weekly reports for <code>n</code> and <code>n2</code> tiers (OFF by default).\n"
+            . "📍 Bot: <code>⚙️ General settings → 👑 Reseller rules</code>\n"
+            . "🌐 Web panel: <code>Resellers</code> | 🎨 Customize: <code>👑 Reseller credit &amp; quota messages</code></blockquote>\n\n"
+            . "<blockquote>📈 <b>Growth Hub: Ad campaigns, retention automation &amp; smart broadcast</b>\n"
+            . "Track ad links (<code>?start=camp_...</code>) with starts, trials, buyers, conversion rate and ROAS (OFF by default), run trial follow-ups &amp; inactive win-backs via dedicated <code>growth</code> cron job (visible in <code>⏱ Cron status</code>), and send targeted segment broadcasts.\n"
+            . "📍 Bot: <code>Admin panel → 🚀 Growth &amp; Ads Hub</code>\n"
+            . "🌐 Web panel: <code>Campaigns</code> · <code>Growth Automation</code> · <code>Smart Broadcast</code></blockquote>\n\n"
+            . "<blockquote>📊 <b>Stats, nightly report &amp; stability fixes</b>\n"
+            . "Separated currencies cleanly in period stats and nightly reports, added all gateways (including Tronado &amp; HooshPay), hardened <code>/sub/</code> endpoint validation, and made top-up discount awarding idempotent per order.</blockquote>",
+    ],
 ];

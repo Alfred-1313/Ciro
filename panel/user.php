@@ -33,6 +33,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $newRole = $_POST['new_role'] ?? 'f';
         if (in_array($newRole, ['f', 'n', 'n2', 'all'], true)) {
             db_query($pdo, "UPDATE user SET agent = ? WHERE id = ?", [$newRole, $id]);
+            if (in_array($newRole, ['n', 'n2'], true) && function_exists('rrule_on_agent_activated')) {
+                rrule_on_agent_activated((string) $id, $newRole, true);
+            } elseif ($newRole === 'f' && function_exists('rrule_on_agent_deactivated')) {
+                rrule_on_agent_deactivated((string) $id);
+            }
             flash('success', $textbotlang['panel']['userGroupChangedPrefix'] . user_role_label($newRole) . $textbotlang['panel']['userGroupChangedSuffix']);
         }
     } elseif ($action === 'aff_block') {
@@ -279,6 +284,21 @@ include __DIR__ . '/inc/layout_head.php';
                         <span class="kv-val"
                             style="<?= is_numeric($user['expire']) && (int) $user['expire'] < time() ? 'color:var(--no)' : '' ?>">
                             <?= safe_date($user['expire']) ?>
+                        </span>
+                    </div>
+                <?php endif; ?>
+                <?php if (in_array($agent, ['n', 'n2'], true) && function_exists('rrule_reseller_snapshot')):
+                    $rrSnap = rrule_reseller_snapshot($user);
+                ?>
+                    <div class="kv">
+                        <span class="kv-key"><?= htmlspecialchars($textbotlang['panel']['rrColSales']) ?></span>
+                        <span class="kv-val">
+                            <a href="resellers.php?q=<?= urlencode((string) $id) ?>" style="color:var(--ac)">
+                                <?= rrule_format_gb($rrSnap['sold_gb']) ?><?= $rrSnap['quota_active'] ? ' / ' . rrule_format_gb($rrSnap['min_gb']) : '' ?> GB
+                                <?php if ($rrSnap['period_end'] > 0 && $rrSnap['quota_active']): ?>
+                                    <span class="cf" style="font-size:.72rem">(<?= sprintf($textbotlang['panel']['rrDaysLeft'], $rrSnap['days_left']) ?>)</span>
+                                <?php endif; ?>
+                            </a>
                         </span>
                     </div>
                 <?php endif; ?>

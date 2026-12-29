@@ -102,6 +102,9 @@ clearSelectCache('user');
 $users_ids = select("user", "id", null, null, "FETCH_COLUMN");
 $otherreport = select("topicid", "idreport", "report", "otherreport", "select")['idreport'];
 $date = time();
+$mz_is_new_user = !in_array($from_id, $users_ids);
+$mz_camp_row = null;
+$mz_deeplink_notice = '';
 if ($from_id != 0) {
     // A new user has no language yet, so this cannot ask theirs. If ANY
     // language requires verification they start unverified; the gate below
@@ -144,6 +147,13 @@ if (!in_array($from_id, $users_ids) && $setting['statusnewuser'] == "onnewuser")
     if (preg_match('/^\/start (\d+)$/', (string) $text, $nu_m) && $nu_m[1] !== (string) $from_id && in_array($nu_m[1], $users_ids)
         && feature_value('affiliatesstatus', 'fa', $setting['affiliatesstatus']) != "offaffiliates") {
         $newuser .= strtr($textbotlang['Admin']['AffReward']['newUserInviter'], ['{inviter}' => aff_user_block($nu_m[1], select("user", "*", "id", $nu_m[1], "select"))]);
+    }
+    // 📈 came through an ad campaign link (/start camp_<slug>)
+    if (preg_match('/^\/start camp_([A-Za-z0-9_-]{2,40})$/', (string) $text, $cm_m) && function_exists('camp_record_start')) {
+        $mz_camp_row = camp_record_start((string) $from_id, $cm_m[1], true, null);
+        if (is_array($mz_camp_row)) {
+            $newuser .= "\n📢 کمپین: <b>" . htmlspecialchars((string) ($mz_camp_row['title'] ?: $mz_camp_row['slug'])) . "</b> (<code>" . htmlspecialchars((string) $mz_camp_row['slug']) . "</code>)";
+        }
     }
     if (strlen($setting['Channel_Report']) > 0) {
         telegram('sendmessage', [
@@ -296,6 +306,22 @@ if (!in_array($user['lang'], $lang_array)) {
 if ($user['register'] == "none") {
     update("user", "register", time(), "id", $from_id);
 }
+// 📈 Campaign & 🎟 discount deep-links (/start camp_<slug> | /start disc_<CODE>)
+if (is_string($text) && preg_match('/^\/start camp_([A-Za-z0-9_-]{2,40})$/', $text, $mz_cm)) {
+    if ($mz_camp_row === null && function_exists('camp_record_start')) {
+        $mz_camp_row = camp_record_start((string) $from_id, $mz_cm[1], $mz_is_new_user, $user);
+    }
+    $text = '/start';
+} elseif (is_string($text) && preg_match('/^\/start disc_([A-Za-z0-9_-]{2,32})$/', $text, $mz_dm)) {
+    if (function_exists('pdisc_handle_start_deeplink')) {
+        $mz_dl_res = pdisc_handle_start_deeplink($user, $mz_dm[1]);
+        $mz_deeplink_notice = (string) ($mz_dl_res['message'] ?? '');
+        if (!empty($mz_dl_res['ok'])) {
+            $GLOBALS['mz_deeplink_armed'] = true;
+        }
+    }
+    $text = '/start';
+}
 if (!in_array($user['agent'], ["n", "n2", "f"]))
     update("user", "agent", "f", "id", $from_id);
 #-----------User_Status------------#
@@ -344,7 +370,7 @@ if (floor($TimeLastMessage / 60) >= 1) {
 
 if (strpos($text, "/start ") !== false && $user['step'] != "gettextSystemMessage") {
     $affiliatesid = explode(" ", $text)[1];
-    if (!in_array($affiliatesid, ['start', "usertest", "/start", "buy", "help"])) {
+    if (!in_array($affiliatesid, ['start', "usertest", "/start", "buy", "help", "topup", "services", "support"])) {
         isValidInvitationCode($setting, $from_id, $user['verify'], $user['lang'] ?? 'fa');
         if (feature_value('affiliatesstatus', $user['lang'] ?? 'fa', $setting['affiliatesstatus']) == "offaffiliates") {
             sendmessage($from_id, $textbotlang['users']['affiliates']['offaffiliates'], $keyboard, 'HTML');
@@ -384,7 +410,7 @@ if (strpos($text, "/start ") !== false && $user['step'] != "gettextSystemMessage
             step('home', $from_id);
         }
     } else {
-        $text = $affiliatesid;
+        $text = in_array($affiliatesid, ['topup', 'services', 'support'], true) ? ('/' . $affiliatesid) : $affiliatesid;
     }
 }
 if (intval($user['verify']) == 0 && !in_array($from_id, $admin_ids) && feature_value('verifystart', $user['lang'] ?? 'fa', $setting['verifystart']) == "onverify") {
@@ -693,6 +719,14 @@ if (function_exists('sf_dispatch') && sf_dispatch()) {
 if (function_exists('dpay_dispatch') && ($dp_res = dpay_dispatch()) !== false) {
     $datain = $dp_res;
 }
+// 🎟 کد تخفیف اختصاصی محصولات (product_discounts.php)
+if (function_exists('pdisc_user_dispatch') && pdisc_user_dispatch()) {
+    return;
+}
+// 👑 قوانین اعتبار و سهمیه فروش نمایندگان (reseller_rules.php)
+if (function_exists('rrule_user_dispatch') && rrule_user_dispatch()) {
+    return;
+}
 if ($text == "/start" || $datain == "start" || $text == "start") {
     update("user", "Processing_value", "0", "id", $from_id);
     update("user", "Processing_value_one", "0", "id", $from_id);
@@ -718,6 +752,9 @@ if ($text == "/start" || $datain == "start" || $text == "start") {
         update("user", "lang_prompted", "1", "id", $from_id);
     } else {
         sendmessage($from_id, strtr($textbotlang['users']['text_start'], bottext_user_placeholders($user, $from_id)), $keyboard, "html");
+    }
+    if ($mz_deeplink_notice !== '') {
+        sendmessage($from_id, $mz_deeplink_notice, null, 'HTML');
     }
     return;
 } elseif ($text == "/language" || in_array($text, language_button_labels(), true)) {
@@ -810,6 +847,25 @@ if ($text == "/start" || $datain == "start" || $text == "start") {
     }
     // verifybuy / verifybulk / verifytopup: their own entries in the next elseif
     // chain match $verify_resume and run for this same request, checks and all
+} elseif (!empty($user_phone) && (($user['number'] ?? 'none') === 'none' || trim((string) ($user['number'] ?? '')) === '')) {
+    // Fallback for older Telegram clients where WebApp.requestContact sends a
+    // contact message to the bot without returning event.response in JS.
+    if ((string) $contact_id !== (string) $from_id) {
+        sendmessage($from_id, $textbotlang['users']['number']['warning'], null, 'html');
+        return;
+    }
+    if (feature_value('get_number', $user['lang'] ?? 'fa', $setting['get_number']) == "onAuthenticationphone" && !phone_matches_lang($user_phone, $user['lang'] ?? 'fa')) {
+        sendmessage($from_id, strtr($textbotlang['users']['number']['erroriran'], [
+            '{prefixes}' => implode(' / ', array_map(function ($p) {
+                return '+' . $p;
+            }, phone_prefixes_for_lang($user['lang'] ?? 'fa'))),
+        ]), null, 'html');
+        return;
+    }
+    update("user", "number", $user_phone, "id", $from_id);
+    $user['number'] = $user_phone;
+    sendmessage($from_id, $textbotlang['users']['number']['active'], null, 'html');
+    return;
 } elseif ($text == $textbotlang['textbot']['purchasedServices'] || $datain == "backorder" || $text == "/services") {
     $pages = 1;
     update("user", "pagenumber", $pages, "id", $from_id);
@@ -2073,6 +2129,14 @@ if ($text == "/start" || $datain == "start" || $text == "start") {
         $pricelastextend = $pricelastextend - $result;
         sendmessage($from_id, sprintf($textbotlang['users']['Discount']['discountapplied'], $user['pricediscount']), null, 'HTML');
     }
+    $pdiscRenewOrig = (float) $pricelastextend;
+    $pdiscRenewApplied = null;
+    if (function_exists('pdisc_active_applied') && !empty($prodcut['code_product']) && $prodcut['code_product'] !== 'custom_volume' && $prodcut['code_product'] !== 'customvolume') {
+        $pdiscRenewApplied = pdisc_active_applied($user, (string) $prodcut['code_product'], 'renew', $pdiscRenewOrig);
+        if ($pdiscRenewApplied) {
+            $pricelastextend = (float) $pdiscRenewApplied['final_price'];
+        }
+    }
     if ($admin_buy_free) {
         $pricelastextend = 0;
     }
@@ -2136,6 +2200,9 @@ if ($text == "/start" || $datain == "start" || $text == "start") {
             ]);
         }
         return;
+    }
+    if ($pdiscRenewApplied && function_exists('pdisc_consume')) {
+        pdisc_consume($pdiscRenewApplied['row'], $user, (string) $prodcut['code_product'], 'renew', $pdiscRenewOrig, (float) $pdiscRenewApplied['discount_amount'], (float) $pdiscRenewApplied['final_price'], (string) $randomString);
     }
     if ($user['agent'] == "f") {
         $valurcashbackextend = select("shopSetting", "*", "Namevalue", "chashbackextend", "select")['value'];
@@ -2255,6 +2322,18 @@ if ($text == "/start" || $datain == "start" || $text == "start") {
     if (intval($user['pricediscount']) != 0) {
         $result = ($pricelastextend * $user['pricediscount']) / 100;
         $pricelastextend = $pricelastextend - $result;
+    }
+    $pdiscRnTopupOrig = (float) $pricelastextend;
+    $pdiscRnTopupApplied = null;
+    if (function_exists('pdisc_active_applied') && !empty($prodcut['code_product']) && $prodcut['code_product'] !== 'custom_volume' && $prodcut['code_product'] !== 'customvolume') {
+        $pdiscRnTopupApplied = pdisc_active_applied($user, (string) $prodcut['code_product'], 'renew', $pdiscRnTopupOrig);
+        if ($pdiscRnTopupApplied) {
+            $pricelastextend = (float) $pdiscRnTopupApplied['final_price'];
+        }
+    }
+    if ($pdiscRnTopupApplied && function_exists('pdisc_reserve_order')) {
+        // Reserve only — actual consumption happens in DirectPayment() after the gateway settles and extend() succeeds
+        pdisc_reserve_order((string) $randomString, $pdiscRnTopupApplied['row'], $user, (string) $prodcut['code_product'], 'renew', $pdiscRnTopupOrig, (float) $pdiscRnTopupApplied['discount_amount'], (float) $pdiscRnTopupApplied['final_price']);
     }
     $DataUserOut = $ManagePanel->DataUser($nameloc['Service_location'], $nameloc['username']);
     // Processing_value is about to be overwritten with the plain top-up
@@ -4723,6 +4802,17 @@ if ($user['step'] == "createusertest" || preg_match('/locationtest_(.*)/', $data
         $resultper = ($info_product['price_product'] * $user['pricediscount']) / 100;
         $info_product['price_product'] = $info_product['price_product'] - $resultper;
     }
+    $pdiscBuyApplied = null;
+    if (function_exists('pdisc_active_applied') && !empty($info_product['code_product']) && $info_product['code_product'] !== 'customvolume') {
+        $pdiscPendCheck = pdisc_pending_get((string) $from_id);
+        if ($pdiscPendCheck && (string) ($pdiscPendCheck['code_product'] ?? '') !== (string) $info_product['code_product']) {
+            pdisc_pending_clear((string) $from_id);
+        }
+        $pdiscBuyApplied = pdisc_active_applied($user, (string) $info_product['code_product'], 'buy', (float) $info_product['price_product']);
+        if ($pdiscBuyApplied) {
+            $info_product['price_product'] = (float) $pdiscBuyApplied['final_price'];
+        }
+    }
     $randomString = bin2hex(random_bytes(2));
     $text = strtolower($text);
     $username_ac = generateUsername($from_id, $marzban_list_get['MethodUsername'], $username, $randomString, $text, $marzban_list_get['namecustom'], $user['namecustom']);
@@ -4743,6 +4833,9 @@ if ($user['step'] == "createusertest" || preg_match('/locationtest_(.*)/', $data
     $dp_confirm_kb = dpay_path_on($user['lang'] ?? 'fa', $dp_path)
         ? dpay_confirm_kb($user['lang'] ?? 'fa', $customer_texts ?? $textbotlang, "confirmandgetservice", "buybacktow", "dpaybuy")
         : $payment;
+    if (function_exists('pdisc_append_button') && $dp_path === 'buy') {
+        $dp_confirm_kb = pdisc_append_button($dp_confirm_kb, $user['lang'] ?? 'fa', (string) ($info_product['code_product'] ?? ''), 'buy', $pdiscBuyApplied);
+    }
     $info_product_price_product = money($info_product['price_product'], $info_product['currency'] ?? null);
     $userBalance = money($user['Balance'], currency_for_user($user));
     $replacements = [
@@ -4758,6 +4851,9 @@ if ($user['step'] == "createusertest" || preg_match('/locationtest_(.*)/', $data
     $textin = strtr($textbotlang['textbot']['preInvoice'], $replacements);
     if ((float) $info_product['Volume_constraint'] <= 0) {
         $textin = str_replace($textbotlang['common']['units']['gb'], "", $textin);
+    }
+    if ($pdiscBuyApplied && function_exists('pdisc_discount_summary_line')) {
+        $textin .= "\n" . pdisc_discount_summary_line($pdiscBuyApplied, $user['lang'] ?? 'fa', $info_product['currency'] ?? null);
     }
     if (!username_method_is($marzban_list_get['MethodUsername'], 'common.labels.customUsername') && !username_method_is($marzban_list_get['MethodUsername'], 'common.labels.customUsernameRandom')) {
         Editmessagetext($from_id, $message_id, $textin, $dp_confirm_kb);
@@ -4846,6 +4942,14 @@ if ($user['step'] == "createusertest" || preg_match('/locationtest_(.*)/', $data
         $priceproduct = $priceproduct - $result;
         sendmessage($from_id, sprintf($textbotlang['users']['Discount']['discountapplied'], $user['pricediscount']), null, 'HTML');
     }
+    $pdiscConfirmOrig = (float) $priceproduct;
+    $pdiscConfirmApplied = null;
+    if (function_exists('pdisc_active_applied') && !$admin_buy_free && !empty($info_product['code_product']) && $info_product['code_product'] !== 'customvolume') {
+        $pdiscConfirmApplied = pdisc_active_applied($user, (string) $info_product['code_product'], 'buy', $pdiscConfirmOrig);
+        if ($pdiscConfirmApplied) {
+            $priceproduct = (float) $pdiscConfirmApplied['final_price'];
+        }
+    }
     $notifctions = json_encode(array(
         'volume' => false,
         'time' => false,
@@ -4868,12 +4972,18 @@ if ($user['step'] == "createusertest" || preg_match('/locationtest_(.*)/', $data
     purchase_price_remember($randomString, (float) $info_product['price_product']);
     // 💳 paid directly: the whole price from a gateway, the wallet untouched (directpay.php)
     if ($dp_direct && intval($priceproduct) != 0) {
+        if ($pdiscConfirmApplied && function_exists('pdisc_reserve_order')) {
+            pdisc_reserve_order((string) $randomString, $pdiscConfirmApplied['row'], $user, (string) $info_product['code_product'], 'buy', $pdiscConfirmOrig, (float) $pdiscConfirmApplied['discount_amount'], (float) $pdiscConfirmApplied['final_price']);
+        }
         if (!dpay_start_buy($user, $randomString, $priceproduct, $message_id, $username_ac)) {
             step('home', $from_id);
         }
         return;
     }
     if ($priceproduct > $user['Balance'] && $user['agent'] != "n2" && intval($priceproduct) != 0) {
+        if ($pdiscConfirmApplied && function_exists('pdisc_reserve_order')) {
+            pdisc_reserve_order((string) $randomString, $pdiscConfirmApplied['row'], $user, (string) $info_product['code_product'], 'buy', $pdiscConfirmOrig, (float) $pdiscConfirmApplied['discount_amount'], (float) $pdiscConfirmApplied['final_price']);
+        }
         // 💰 what is lacking, and a «افزایش موجودی» that carries it: the invoice
         // just made is what the payment will complete (shortfall.php)
         sf_purchase_short($user, $randomString, $priceproduct, $message_id);
@@ -4926,6 +5036,9 @@ if ($user['step'] == "createusertest" || preg_match('/locationtest_(.*)/', $data
     // the service exists: the invoice and the wallet follow at once, before any
     // message - a failure further down can no longer leave one without the other
     update("invoice", "Status", "active", "id_invoice", $randomString);
+    if ($pdiscConfirmApplied && function_exists('pdisc_consume')) {
+        pdisc_consume($pdiscConfirmApplied['row'], $user, (string) $info_product['code_product'], 'buy', $pdiscConfirmOrig, (float) $pdiscConfirmApplied['discount_amount'], (float) $pdiscConfirmApplied['final_price'], (string) $randomString);
+    }
     if (intval($priceproduct) != 0) {
         $Balance_prim = $user['Balance'] - $priceproduct;
         balance_add($from_id, -$priceproduct);
@@ -5449,6 +5562,8 @@ if ($user['step'] == "createusertest" || preg_match('/locationtest_(.*)/', $data
             $tp_per = intval($tp_found['code']['limitPerUser'] ?? 0);
             if ($tp_per > 0 && topup_disc_code_user_count($tp_found['code']['code'], $from_id) >= $tp_per) {
                 $tp_err = $tp_bal['topupDiscErrUsed'];
+            } elseif (!empty($tp_found['code']['newUserOnly']) && topup_disc_user_has_any_paid_topup($from_id)) {
+                $tp_err = $tp_bal['topupDiscErrNewOnly'];
             }
         }
     }
@@ -6361,43 +6476,66 @@ if (preg_match('/^sendresidcart-(.*)/', $datain, $dataget)) {
     Editmessagetext($from_id, $message_id, $textbotlang['users']['Discount']['getcode'], $bakinfos);
     step('get_code_user', $from_id);
 } elseif ($user['step'] == "get_code_user") {
-    if (!in_array($text, $code_Discount)) {
+    $giftCodeInput = trim((string) $text);
+    if ($giftCodeInput === '') {
         sendmessage($from_id, $textbotlang['users']['Discount']['notcode'], null, 'HTML');
         return;
     }
-    $checklimit = select("Discount", "*", "code", $text, "select");
-    if ($checklimit['limitused'] >= $checklimit['limituse']) {
-        sendmessage($from_id, $textbotlang['users']['Discount']['errorLimitDiscount'], $backuser, 'HTML');
+    $ownTx = !$pdo->inTransaction();
+    try {
+        if ($ownTx) {
+            $pdo->beginTransaction();
+        }
+        $stmt = $pdo->prepare("SELECT * FROM Discount WHERE LOWER(code) = LOWER(?) LIMIT 1 FOR UPDATE");
+        $stmt->execute([$giftCodeInput]);
+        $get_codesql = $stmt->fetch(PDO::FETCH_ASSOC);
+        if (!$get_codesql) {
+            if ($ownTx && $pdo->inTransaction()) {
+                $pdo->rollBack();
+            }
+            sendmessage($from_id, $textbotlang['users']['Discount']['notcode'], null, 'HTML');
+            return;
+        }
+        $canonicalCode = (string) $get_codesql['code'];
+        if (intval($get_codesql['limituse']) > 0 && intval($get_codesql['limitused']) >= intval($get_codesql['limituse'])) {
+            if ($ownTx && $pdo->inTransaction()) {
+                $pdo->rollBack();
+            }
+            sendmessage($from_id, $textbotlang['users']['Discount']['errorLimitDiscount'], $backuser, 'HTML');
+            return;
+        }
+        $stmt = $pdo->prepare("SELECT 1 FROM Giftcodeconsumed WHERE id_user = ? AND LOWER(code) = LOWER(?) LIMIT 1");
+        $stmt->execute([$from_id, $canonicalCode]);
+        if ($stmt->fetchColumn()) {
+            if ($ownTx && $pdo->inTransaction()) {
+                $pdo->rollBack();
+            }
+            sendmessage($from_id, $textbotlang['users']['Discount']['giftcodeonce'], $keyboard, 'HTML');
+            step('home', $from_id);
+            return;
+        }
+        $upGift = $pdo->prepare("UPDATE Discount SET limitused = CAST(limitused AS UNSIGNED) + 1 WHERE id = ?");
+        $upGift->execute([$get_codesql['id']]);
+        $insGift = $pdo->prepare("INSERT INTO Giftcodeconsumed (id_user, code) VALUES (?, ?)");
+        $insGift->execute([$from_id, $canonicalCode]);
+        if ($ownTx && $pdo->inTransaction()) {
+            $pdo->commit();
+        }
+    } catch (Throwable $e) {
+        if ($ownTx && $pdo->inTransaction()) {
+            $pdo->rollBack();
+        }
+        error_log('gift code redeem error: ' . $e->getMessage());
+        sendmessage($from_id, $textbotlang['users']['Discount']['notcode'], null, 'HTML');
         return;
     }
-    $stmt = $pdo->prepare("SELECT * FROM Giftcodeconsumed WHERE id_user = :from_id AND code = :code");
-    $stmt->bindParam(':from_id', $from_id, PDO::PARAM_STR);
-    $stmt->bindParam(':code', $text, PDO::PARAM_STR);
-    $stmt->execute();
-    $Checkcodesql = $stmt->rowCount();
-    if ($Checkcodesql != 0) {
-        sendmessage($from_id, $textbotlang['users']['Discount']['giftcodeonce'], $keyboard, 'HTML');
-        step('home', $from_id);
-        return;
-    }
-    $stmt = $pdo->prepare("SELECT * FROM Discount WHERE code = :code LIMIT 1");
-    $stmt->bindParam(':code', $text);
-    $stmt->execute();
-    $get_codesql = $stmt->fetch(PDO::FETCH_ASSOC);
     // codes are made in the shop's main currency: into that wallet, so a
     // 50,000 code can never become $50,000
     wallet_credit($from_id, $get_codesql['price'], currency_default_code());
-    $discountlimitadd = intval($checklimit['limitused']) + 1;
-    update("Discount", "limitused", $discountlimitadd, "code", $text);
     step('home', $from_id);
     $text_balance_code = sprintf($textbotlang['users']['Discount']['giftcodesuccess'], $get_codesql['price']);
     sendmessage($from_id, $text_balance_code, $keyboard, 'HTML');
-    $stmt = $pdo->prepare("INSERT INTO Giftcodeconsumed (id_user, code) VALUES (:id_user, :code)");
-    $stmt->execute([
-        ':id_user' => $from_id,
-        ':code' => $text,
-    ]);
-    $text_report = sprintf($textbotlang['users']['Discount']['giftcodeused'], $username, $from_id, $text);
+    $text_report = sprintf($textbotlang['users']['Discount']['giftcodeused'], $username, $from_id, $canonicalCode);
     if (strlen($setting['Channel_Report']) > 0) {
         telegram('sendmessage', [
             'chat_id' => $setting['Channel_Report'],
@@ -6624,7 +6762,8 @@ if (preg_match('/^sendresidcart-(.*)/', $datain, $dataget)) {
 
     $DataUserOut = $ManagePanel->DataUser($user['Processing_value_one'], $user['Processing_value']);
     $data_limit = $DataUserOut['data_limit'] + ((float) $extrapricevalue > 0 ? (float) $volume / (float) $extrapricevalue * pow(1024, 3) : 0);
-    $stmt = $pdo->prepare("INSERT IGNORE INTO service_other (id_user, username, value, type, time, price) VALUES (:id_user, :username, :value, :type, :time, :price)");
+    $data_limit_new = (float) $extrapricevalue > 0 ? (float) $volume / (float) $extrapricevalue : 0;
+    $stmt = $pdo->prepare("INSERT IGNORE INTO service_other (id_user, username, value, type, time, price, output) VALUES (:id_user, :username, :value, :type, :time, :price, :output)");
     $value = $data_limit;
     $dateacc = date('Y/m/d H:i:s');
     $type = "extra_not_user";
@@ -6635,8 +6774,8 @@ if (preg_match('/^sendresidcart-(.*)/', $datain, $dataget)) {
         ':type' => $type,
         ':time' => $dateacc,
         ':price' => $admin_buy_free ? 0 : $volume,
+        ':output' => json_encode(['volume_value' => $data_limit_new]),
     ]);
-    $data_limit_new = (float) $extrapricevalue > 0 ? (float) $volume / (float) $extrapricevalue : 0;
     $extra_volume = $ManagePanel->extra_volume($user['Processing_value'], $marzban_list_get['code_panel'], $data_limit_new);
     if ($extra_volume['status'] == false) {
         $extra_volume['msg'] = json_encode($extra_volume['msg']);
@@ -6709,10 +6848,14 @@ if (preg_match('/^sendresidcart-(.*)/', $datain, $dataget)) {
     }
     step('home', $from_id);
 } elseif (($text == $textbotlang['textbot']['agentPanel'] || $datain == "agentpanel") && in_array($user['agent'] ?? '', ['n', 'n2'], true)) {
+    $rrAgentWelcome = $textbotlang['users']['agent']['welcome'];
+    if (function_exists('rrule_agent_status_card')) {
+        $rrAgentWelcome .= rrule_agent_status_card($user, $user['lang'] ?? 'fa');
+    }
     if (glass_on($user['lang'] ?? 'fa', $setting)) {
-        Editmessagetext($from_id, $message_id, $textbotlang['users']['agent']['welcome'], $keyboardagent, 'HTML');
+        Editmessagetext($from_id, $message_id, $rrAgentWelcome, $keyboardagent, 'HTML');
     } else {
-        sendmessage($from_id, $textbotlang['users']['agent']['welcome'], $keyboardagent, 'HTML');
+        sendmessage($from_id, $rrAgentWelcome, $keyboardagent, 'HTML');
     }
 } elseif ($text == $textbotlang['users']['agent']['customnameusername'] || $datain == "selectname") {
     sendmessage($from_id, $textbotlang['users']['selectusername'], $backuser, 'html');

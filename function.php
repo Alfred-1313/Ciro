@@ -1219,6 +1219,9 @@ function DirectPayment_settle($order_id, $image = 'images.jpg')
         // the service exists: the payment and the wallet are settled right now,
         // before any message is sent - what is left over can never fail them
         update("Payment_report", "payment_Status", "paid", "id_order", $Payment_report['id_order']);
+        if (function_exists('pdisc_consume_reserved')) {
+            pdisc_consume_reserved((string) $get_invoice['id_invoice'], $Balance_id);
+        }
         // what was paid came on top of what the customer had; the price comes off
         // both and what is left stays (paying exactly what was lacking leaves 0)
         $Balance_prims = (float) $Balance_id['Balance'] + (float) $Payment_report['price'] - (float) $get_invoice['price_product'];
@@ -1423,6 +1426,13 @@ function DirectPayment_settle($order_id, $image = 'images.jpg')
 
         update("service_other", "output", json_encode($extend), "id", $data_order['id']);
         update("service_other", "status", "paid", "id", $data_order['id']);
+        if (function_exists('pdisc_consume_reserved')) {
+            $pdiscRnVal = json_decode((string) ($data_order['value'] ?? ''), true);
+            $pdiscRnOrderId = is_array($pdiscRnVal) ? (string) ($pdiscRnVal['id_order'] ?? '') : '';
+            if ($pdiscRnOrderId !== '') {
+                pdisc_consume_reserved($pdiscRnOrderId, $Balance_id);
+            }
+        }
         $keyboardextendfnished = json_encode([
             'inline_keyboard' => [
                 [
@@ -11328,6 +11338,8 @@ function bot_cron_commands()
         "*/2 * * * * flock -n /tmp/mz_rbnodes.lock curl -s --max-time 110 https://$domainhosts/cronbot/rbnodes.php > /dev/null 2>&1",
         "14,29,44,59 * * * * flock -n /tmp/mz_uptime_panel.lock curl -s --max-time 600 https://$domainhosts/cronbot/uptime_panel.php > /dev/null 2>&1",
         "9,39 * * * * flock -n /tmp/mz_expireagent.lock curl -s --max-time 1700 https://$domainhosts/cronbot/expireagent.php > /dev/null 2>&1",
+        // 🚀 Reseller quota checks & growth automation (win-back / trial follow-up)
+        "19,49 * * * * flock -n /tmp/mz_growth.lock curl -s --max-time 600 https://$domainhosts/cronbot/growth.php > /dev/null 2>&1",
     ];
     // One server can run several bots, each with these same jobs: every bot
     // gets locks of its own, or one bot's long run would make the other's
@@ -15258,6 +15270,10 @@ if (!function_exists('genbtn_alias_map')) {
             'kt' => 'users.subapps.listBuy',
             'kr' => 'users.subapps.listBuy',
             'kh' => 'users.subapps.listBuy',
+            // 🎟 Per-product discount & 🚀 growth automation buttons
+            'p1' => 'users.ProductDiscount.haveCodeBtn',
+            'p2' => 'users.ProductDiscount.removeBtn',
+            'g1' => 'users.GrowthAutomation.buyBtn',
         ];
     }
 }
@@ -16525,14 +16541,28 @@ if (!function_exists('render_extend_invoice_from_product')) {
     // the payment-method screen).
     function render_extend_invoice_from_product($user, $textbotlang, $nameloc, $product)
     {
+        $rawPrice = (float) ($product['price_product'] ?? 0);
         if (intval($user['pricediscount']) != 0) {
-            $result = ($product['price_product'] * $user['pricediscount']) / 100;
-            $pricelastextend = number_format(round($product['price_product'] - $result, 0));
-        } else {
-            $pricelastextend = $product['price_product'];
+            $result = ($rawPrice * $user['pricediscount']) / 100;
+            $rawPrice = $rawPrice - $result;
         }
+        $pdiscApplied = null;
+        $codeProduct = (string) ($product['code_product'] ?? '');
+        if ($codeProduct !== '' && $codeProduct !== 'custom_volume' && $codeProduct !== 'customvolume' && function_exists('pdisc_active_applied')) {
+            $pdiscApplied = pdisc_active_applied($user, $codeProduct, 'renew', $rawPrice);
+            if ($pdiscApplied) {
+                $rawPrice = (float) $pdiscApplied['final_price'];
+            }
+        }
+        $pricelastextend = (intval($user['pricediscount']) != 0 || $pdiscApplied) ? number_format(round($rawPrice, 0)) : $product['price_product'];
         $textextend = sprintf($textbotlang['users']['extend']['invoiceCreated'], $nameloc['username'], $product['name_product'], $pricelastextend, $product['Service_time'], $product['Volume_constraint'], $product['note'], wallet_amount_text($user));
+        if ($pdiscApplied && function_exists('pdisc_discount_summary_line')) {
+            $textextend .= "\n" . pdisc_discount_summary_line($pdiscApplied, $user['lang'] ?? 'fa', $product['currency'] ?? null);
+        }
         $keyboardextend = extend_invoice_kb($user['lang'] ?? 'fa', $textbotlang, "confirmserivce", "product_" . $nameloc['id_invoice'], "rn_topup_" . $nameloc['id_invoice']);
+        if (function_exists('pdisc_append_button')) {
+            $keyboardextend = pdisc_append_button($keyboardextend, $user['lang'] ?? 'fa', $codeProduct, 'renew', $pdiscApplied);
+        }
         return [$textextend, $keyboardextend];
     }
 }
@@ -17580,29 +17610,29 @@ if (!function_exists('topup_disc_method_to_gateway')) {
             'aqayepardakht' => 'aqayepardakht',
             'zarinpal' => 'zarinpal',
             'cubepay' => 'cubepay',
-            'AbanGateway' => 'abangateway',
+            'abangateway' => 'abangateway',
             'variza' => 'variza',
-            'Currency Rial 1' => 'iranpay1',
+            'currency rial 1' => 'iranpay1',
             // the original bot's Tronado gateway, removed - kept only so a
             // customer's old payments through it still count as top-ups
             // (the «new users only» discount rule asks exactly that)
-            'Currency Rial 2' => 'iranpay2',
-            'Currency Rial 3' => 'iranpay3',
+            'currency rial 2' => 'iranpay2',
+            'currency rial 3' => 'iranpay3',
             'arze digital offline' => 'digitaltron',
-            'Star Telegram' => 'startelegrams',
-            'USDT-BEP20' => 'usdtbep',
+            'star telegram' => 'startelegrams',
+            'usdt-bep20' => 'usdtbep',
             // both settle through DirectPayment() from their cronbot watchers
             // like USDT-BEP20 does; missing here, a discount shown on their
             // screens was never actually credited
-            'TON' => 'ton',
-            'TRX' => 'trx',
+            'ton' => 'ton',
+            'trx' => 'trx',
             // stored by topup_gateway_dispatch.php; missing here, FrenzyEx's
             // invoice promised its 🎁 discount and the wallet never got it
             'frenzyex' => 'frenzyex',
             'tronado' => 'tronado',
             'hooshpay' => 'hooshpay',
         ];
-        return $map[(string) $method] ?? null;
+        return $map[strtolower(trim((string) $method))] ?? null;
     }
 }
 if (!function_exists('topup_disc_admin_restrictions_bypassed')) {
@@ -17707,20 +17737,42 @@ if (!function_exists('topup_disc_user_has_any_paid_topup')) {
     function topup_disc_user_has_any_paid_topup($userId, $exceptOrder = null)
     {
         global $pdo;
-        $sql = "SELECT Payment_Method FROM Payment_report WHERE id_user = ? AND payment_Status = 'paid'";
+        $userId = (string) $userId;
+        // 1) Any paid real gateway payment (exclude admin balance adjustments)
+        $sql = "SELECT 1 FROM Payment_report
+                WHERE id_user = ?
+                  AND LOWER(payment_Status) = 'paid'
+                  AND CAST(price AS DECIMAL(18,2)) > 0
+                  AND LOWER(TRIM(COALESCE(Payment_Method, ''))) NOT IN ('add balance by admin', 'low balance by admin')";
         $params = [$userId];
         if ($exceptOrder !== null && (string) $exceptOrder !== '') {
             $sql .= " AND id_order <> ?";
             $params[] = (string) $exceptOrder;
         }
+        $sql .= " LIMIT 1";
         $st = $pdo->prepare($sql);
         $st->execute($params);
-        foreach ($st->fetchAll(PDO::FETCH_COLUMN) as $method) {
-            if (topup_disc_method_to_gateway($method) !== null) {
-                return true;
-            }
+        if ($st->fetchColumn()) {
+            return true;
         }
-        return false;
+        // 2) Any prior paid service invoice (excludes free tests with price = 0)
+        $stInv = $pdo->prepare("SELECT 1 FROM invoice
+                WHERE id_user = ?
+                  AND LOWER(Status) NOT IN ('unpaid', 'removebyadmin')
+                  AND CAST(price_product AS DECIMAL(18,2)) > 0
+                LIMIT 1");
+        $stInv->execute([$userId]);
+        if ($stInv->fetchColumn()) {
+            return true;
+        }
+        // 3) Any prior paid renewal / extra-volume / extra-time service order
+        $stSo = $pdo->prepare("SELECT 1 FROM service_other
+                WHERE id_user = ?
+                  AND LOWER(status) = 'paid'
+                  AND CAST(price AS DECIMAL(18,2)) > 0
+                LIMIT 1");
+        $stSo->execute([$userId]);
+        return (bool) $stSo->fetchColumn();
     }
 }
 if (!function_exists('topup_disc_auto_user_count')) {
@@ -17784,32 +17836,86 @@ if (!function_exists('topup_disc_award')) {
     // so a one-shot code cannot be silently reused.
     function topup_disc_award($paymentReport, $userRow, $direct = false)
     {
+        global $pdo;
         $gw = topup_disc_method_to_gateway($paymentReport['Payment_Method'] ?? '');
         if ($gw === null) {
             return 0;
         }
         $userId = $paymentReport['id_user'] ?? '';
+        $orderId = (string) ($paymentReport['id_order'] ?? '');
         $paid = floatval($paymentReport['price'] ?? 0);
         if ($paid <= 0) {
             return 0;
         }
+        // Ensure idempotency per order so retries never double-log or double-award
+        static $idOrderColDone = false;
+        if (!$idOrderColDone) {
+            $idOrderColDone = true;
+            addFieldToTable('topup_discount_use', 'id_order', '', 'VARCHAR(128)');
+        }
+        if ($orderId !== '') {
+            try {
+                $dup = $pdo->prepare("SELECT 1 FROM topup_discount_use WHERE id_order = ? LIMIT 1");
+                $dup->execute([$orderId]);
+                if ($dup->fetchColumn()) {
+                    return 0;
+                }
+            } catch (\Throwable $e) {
+                // fallback if column not yet ready
+            }
+        }
         $lang = (is_array($userRow) && !empty($userRow['lang'])) ? $userRow['lang'] : 'fa';
-        $eff = topup_disc_effective($userId, $lang, $gw, $paid, $paymentReport['id_order'] ?? null);
-        // the gift the invoice itself promised, if the live check now says less
+        $eff = topup_disc_effective($userId, $lang, $gw, $paid, $orderId);
+        // Honor the gift the invoice promised only for timing/expiry — NEVER
+        // bypass enabled, limitTotal, limitPerUser, or newUserOnly restrictions!
         $promise = json_decode((string) ($paymentReport['disc_promise'] ?? ''), true);
         if (is_array($promise) && (float) ($promise['bonus'] ?? 0) > 0 && ($eff === null || (float) $eff['bonus'] < (float) $promise['bonus'])) {
-            $eff = [
-                'source' => ($promise['source'] ?? '') === 'code' ? 'code' : 'auto',
-                'bonus' => (float) $promise['bonus'],
-                'code' => (string) ($promise['code'] ?? ''),
-            ];
+            $promiseOk = false;
+            $pSource = ($promise['source'] ?? '') === 'code' ? 'code' : 'auto';
+            $pCode = (string) ($promise['code'] ?? '');
+            if ($pSource === 'code' && $pCode !== '') {
+                $pf = topup_disc_find_code($pCode);
+                if ($pf !== null && !empty($pf['code']['enabled'])) {
+                    $cDef = $pf['code'];
+                    $limTotal = intval($cDef['limitTotal'] ?? 0);
+                    $limUser = intval($cDef['limitPerUser'] ?? 1);
+                    $totalOk = ($limTotal === 0 || topup_disc_code_used_count($cDef['code']) < $limTotal);
+                    $userOk = ($limUser === 0 || topup_disc_code_user_count($cDef['code'], $userId) < $limUser);
+                    $newOk = (empty($cDef['newUserOnly']) || !topup_disc_user_has_any_paid_topup($userId, $orderId));
+                    $promiseOk = $totalOk && $userOk && $newOk;
+                }
+            } else {
+                // Auto / group promise: re-check per-user quota and newUserOnly (ignore expiry only)
+                $autoDef = topup_disc_auto_for($lang, $gw);
+                if (!empty($autoDef['enabled']) && topup_disc_auto_eligible($userId, $lang, $gw, $autoDef, $orderId)) {
+                    $promiseOk = true;
+                } else {
+                    foreach ([gateway_disc_group_of($gw), 'all'] as $discGroup) {
+                        if ($discGroup === null) {
+                            continue;
+                        }
+                        $gDef = topup_disc_group_for($lang, $discGroup);
+                        if (is_array($gDef) && !empty($gDef['enabled']) && topup_disc_group_eligible($userId, $lang, $discGroup, $gDef, $orderId)) {
+                            $promiseOk = true;
+                            break;
+                        }
+                    }
+                }
+            }
+            if ($promiseOk) {
+                $eff = [
+                    'source' => $pSource,
+                    'bonus' => (float) $promise['bonus'],
+                    'code' => $pCode,
+                ];
+            }
         }
         if ($eff === null || $eff['bonus'] <= 0) {
             return 0;
         }
         $bonus = round((float) $eff['bonus'], 2);
         $codeName = ($eff['source'] === 'code') ? $eff['code'] : '';
-        topup_disc_log_use($userId, $codeName, $lang, $gw, $paid, $bonus);
+        topup_disc_log_use($userId, $codeName, $lang, $gw, $paid, $bonus, $orderId);
         // never let a notification failure disturb the payment being credited
         try {
             topup_disc_notify_admin($userId, $codeName, $lang, $gw, $paid, $bonus, $direct);
@@ -19683,7 +19789,7 @@ if (!function_exists('topup_disc_code_used_count')) {
     function topup_disc_code_used_count($code, $lang = null, $gatewayKey = null)
     {
         global $pdo;
-        $sql = "SELECT COUNT(*) FROM topup_discount_use WHERE code = :code";
+        $sql = "SELECT COUNT(*) FROM topup_discount_use WHERE LOWER(code) = LOWER(:code)";
         $params = [':code' => $code];
         if ($lang !== null) {
             $sql .= " AND lang = :lang";
@@ -19702,7 +19808,7 @@ if (!function_exists('topup_disc_code_user_count')) {
     function topup_disc_code_user_count($code, $userId)
     {
         global $pdo;
-        $st = $pdo->prepare("SELECT COUNT(*) FROM topup_discount_use WHERE code = :code AND id_user = :u");
+        $st = $pdo->prepare("SELECT COUNT(*) FROM topup_discount_use WHERE LOWER(code) = LOWER(:code) AND id_user = :u");
         $st->execute([':code' => $code, ':u' => $userId]);
         return intval($st->fetchColumn());
     }
@@ -19711,7 +19817,7 @@ if (!function_exists('topup_disc_code_unique_users')) {
     function topup_disc_code_unique_users($code)
     {
         global $pdo;
-        $st = $pdo->prepare("SELECT COUNT(DISTINCT id_user) FROM topup_discount_use WHERE code = :code");
+        $st = $pdo->prepare("SELECT COUNT(DISTINCT id_user) FROM topup_discount_use WHERE LOWER(code) = LOWER(:code)");
         $st->execute([':code' => $code]);
         return intval($st->fetchColumn());
     }
@@ -19816,11 +19922,21 @@ if (!function_exists('topup_disc_user_clear')) {
     }
 }
 if (!function_exists('topup_disc_log_use')) {
-    function topup_disc_log_use($userId, $code, $lang, $gatewayKey, $paid, $bonus)
+    function topup_disc_log_use($userId, $code, $lang, $gatewayKey, $paid, $bonus, $orderId = '')
     {
         global $pdo;
-        $st = $pdo->prepare("INSERT INTO topup_discount_use (id_user, code, lang, gateway, paid, bonus, used_at) VALUES (:u, :c, :l, :g, :p, :b, :t)");
-        $st->execute([':u' => $userId, ':c' => $code, ':l' => $lang, ':g' => $gatewayKey, ':p' => (string) $paid, ':b' => (string) $bonus, ':t' => (string) time()]);
+        static $colReady = false;
+        if (!$colReady) {
+            $colReady = true;
+            addFieldToTable('topup_discount_use', 'id_order', '', 'VARCHAR(128)');
+        }
+        try {
+            $st = $pdo->prepare("INSERT INTO topup_discount_use (id_user, code, lang, gateway, paid, bonus, used_at, id_order) VALUES (:u, :c, :l, :g, :p, :b, :t, :o)");
+            $st->execute([':u' => $userId, ':c' => $code, ':l' => $lang, ':g' => $gatewayKey, ':p' => (string) $paid, ':b' => (string) $bonus, ':t' => (string) time(), ':o' => (string) $orderId]);
+        } catch (\Throwable $e) {
+            $st = $pdo->prepare("INSERT INTO topup_discount_use (id_user, code, lang, gateway, paid, bonus, used_at) VALUES (:u, :c, :l, :g, :p, :b, :t)");
+            $st->execute([':u' => $userId, ':c' => $code, ':l' => $lang, ':g' => $gatewayKey, ':p' => (string) $paid, ':b' => (string) $bonus, ':t' => (string) time()]);
+        }
     }
 }
 if (!function_exists('topup_disc_bonus_of')) {
@@ -21834,6 +21950,10 @@ if (!function_exists('bt_button')) {
             // 🌐 + 📲 - one pair for every service screen and delivery
             // message (genbtn gb)
             'users.subapps.entryBuy',
+            // 🎟 Per-product discount & 🚀 growth automation buttons
+            'users.ProductDiscount.haveCodeBtn',
+            'users.ProductDiscount.removeBtn',
+            'users.GrowthAutomation.buyBtn',
         ];
     }
     // label-only override, for buttons that may render on a reply keyboard
@@ -21878,6 +21998,9 @@ if (!function_exists('bt_button')) {
             'bottext.bcTopupBtn' => 'usermgmt',
             'users.payg.listLabel' => 'paygsvc',
             'users.subapps.entryBuy' => 'subapps',
+            'users.ProductDiscount.haveCodeBtn' => 'pdisc',
+            'users.ProductDiscount.removeBtn' => 'pdisc',
+            'users.GrowthAutomation.buyBtn' => 'misc',
         ];
         $group = $groups[$key] ?? '';
         return $group !== '' ? "bt_group|{$lang}|{$group}" : "btact|back|{$lang}";
@@ -23505,6 +23628,9 @@ if (!function_exists('bt_inline_block_keys')) {
             'bottext.btnTopupAccount',
             'bottext.btnCloseTest',
             'bottext.btnCloseHelp',
+            'users.ProductDiscount.haveCodeBtn',
+            'users.ProductDiscount.removeBtn',
+            'users.GrowthAutomation.buyBtn',
             // alerts: answerCallbackQuery carries text and nothing else
             'users.status.svcUsageUnavailable',
             'users.status.notConnectedCannotChangeStatus',
@@ -25609,3 +25735,11 @@ require_once __DIR__ . '/rbsvc.php';
 require_once __DIR__ . '/shortfall.php';
 // 💳 پرداخت مستقیم - the same
 require_once __DIR__ . '/directpay.php';
+// 🎟 کد تخفیف اختصاصی محصولات - multiple codes per product, buy & renew
+require_once __DIR__ . '/product_discounts.php';
+// 👑 قوانین اعتبار و سهمیه فروش نمایندگان
+require_once __DIR__ . '/reseller_rules.php';
+// 📈 ردیابی لینک‌های کمپین و تبلیغات (?start=camp_...)
+require_once __DIR__ . '/ad_tracker.php';
+// 🚀 اتوماسیون بازگشت مشتری و ارسال همگانی هوشمند
+require_once __DIR__ . '/growth_automation.php';

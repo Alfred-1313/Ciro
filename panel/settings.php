@@ -3,6 +3,52 @@ require_once __DIR__ . '/inc/config.php';
 require_once __DIR__ . '/inc/icons.php';
 require_auth();
 
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'save_miniapp') {
+    csrf_check_post();
+    $maInstalled = is_file(dirname(__DIR__) . '/app/index.php');
+    $wantOn = !empty($_POST['miniapp_enabled']);
+    $newStatus = ($wantOn && $maInstalled) ? 'onminiapp' : 'offminiapp';
+    $allowedThemes = ['royal', 'gold', 'azure', 'wealth', 'crimson', 'ocean', 'noir'];
+    $newTheme = strtolower(trim((string) ($_POST['miniapp_theme'] ?? 'royal')));
+    if (!in_array($newTheme, $allowedThemes, true)) {
+        $newTheme = 'royal';
+    }
+    $brandName = trim((string) ($_POST['miniapp_bot_name'] ?? ''));
+    if (function_exists('mb_substr')) {
+        $brandName = mb_substr($brandName, 0, 40, 'UTF-8');
+    } else {
+        $brandName = substr($brandName, 0, 40);
+    }
+    if (function_exists('addFieldToTable')) {
+        addFieldToTable('setting', 'miniapp_theme', 'royal', 'VARCHAR(24)');
+        addFieldToTable('setting', 'miniapp_bot_name', '', 'VARCHAR(80)');
+    }
+    update('setting', 'miniapp_status', $newStatus);
+    update('setting', 'miniapp_theme', $newTheme);
+    update('setting', 'miniapp_bot_name', $brandName);
+    if ($newStatus === 'onminiapp' && !empty($domainhosts)) {
+        $menuBtnText = trim((string) ($textbotlang['keyboard']['miniAppMenuBtn'] ?? '📱 پنل کاربری'));
+        telegram('setChatMenuButton', [
+            'menu_button' => json_encode([
+                'type' => 'web_app',
+                'text' => $menuBtnText !== '' ? $menuBtnText : '📱 پنل کاربری',
+                'web_app' => ['url' => "https://{$domainhosts}/app/"],
+            ], JSON_UNESCAPED_UNICODE),
+        ]);
+    } else {
+        telegram('setChatMenuButton', [
+            'menu_button' => json_encode(['type' => 'default']),
+        ]);
+    }
+    if ($wantOn && !$maInstalled) {
+        flash('error', $textbotlang['keyboard']['miniAppNotInstalledAlert'] ?? 'Mini App is not installed.');
+    } else {
+        flash('success', $textbotlang['panel']['miniAppSaved'] ?? 'Saved.');
+    }
+    header('Location: settings.php?tab=miniapp');
+    exit;
+}
+
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'change_password') {
     csrf_check_post();
     $cur = $_POST['current_password'] ?? '';
@@ -46,6 +92,7 @@ $themes = [
 
 $tabs = [
     'appearance' => ['icon' => 'settings', 'label' => $textbotlang['panel']['settingsTabAppearance']],
+    'miniapp' => ['icon' => 'smartphone', 'label' => $textbotlang['panel']['settingsTabMiniApp'] ?? 'مینی‌اپ'],
     'security' => ['icon' => 'block', 'label' => $textbotlang['panel']['settingsTabSecurity']],
     'system' => ['icon' => 'dashboard', 'label' => $textbotlang['panel']['settingsTabSystem']],
 ];
@@ -144,6 +191,66 @@ include __DIR__ . '/inc/layout_head.php';
                 <span style="font-size:.78rem;font-weight:600"><?= $textbotlang['panel']['settingsConfirmPasswordLabel'] ?></span>
             </button>
         </div>
+    </div>
+
+<?php elseif ($tab === 'miniapp'):
+    $maSetting = select('setting', '*', null, null, 'select', ['cache' => false]) ?: [];
+    $maInstalled = is_file(dirname(__DIR__) . '/app/index.php');
+    $maIsOn = (($maSetting['miniapp_status'] ?? 'offminiapp') === 'onminiapp');
+    $maCurTheme = strtolower(trim((string) ($maSetting['miniapp_theme'] ?? 'royal')));
+    $maBrandName = (string) ($maSetting['miniapp_bot_name'] ?? '');
+    $kbL = $textbotlang['keyboard'] ?? [];
+    $maThemes = [
+        'royal' => $kbL['miniAppThemeRoyal'] ?? '🟣 کهکشان (پیش‌فرض)',
+        'gold' => $kbL['miniAppThemeGold'] ?? '🟡 طلای سیاه',
+        'azure' => $kbL['miniAppThemeAzure'] ?? '🔵 آسمان (روشن)',
+        'wealth' => $kbL['miniAppThemeWealth'] ?? '🟢 زمرد سلطنتی',
+        'crimson' => $kbL['miniAppThemeCrimson'] ?? '🔴 یاقوت شب',
+        'ocean' => $kbL['miniAppThemeOcean'] ?? '🌊 اقیانوس',
+        'noir' => $kbL['miniAppThemeNoir'] ?? '⚪️ کربن',
+    ];
+    if (!isset($maThemes[$maCurTheme])) {
+        $maCurTheme = 'royal';
+    }
+?>
+    <div class="card fade-up">
+        <div class="card-head">
+            <div>
+                <div class="card-title"><?= icon('smartphone', 16) ?> <?= htmlspecialchars($textbotlang['panel']['settingsTabMiniApp'] ?? 'تنظیمات مینی‌اپ') ?></div>
+                <div class="card-subtitle"><?= !empty($domainhosts) ? htmlspecialchars("https://{$domainhosts}/app/") : '/app/' ?></div>
+            </div>
+            <span class="tag <?= $maIsOn ? 'tag-ok' : 'tag-plain' ?>">
+                <?= $maIsOn ? htmlspecialchars($textbotlang['panel']['rrTagOn'] ?? 'فعال') : htmlspecialchars($textbotlang['panel']['rrTagOff'] ?? 'خاموش') ?>
+            </span>
+        </div>
+        <?php if (!$maInstalled): ?>
+            <div class="card-body">
+                <div class="notice notice-warn"><?= htmlspecialchars($kbL['miniAppNotInstalledAlert'] ?? 'Mini App is not installed.') ?></div>
+            </div>
+        <?php endif; ?>
+        <form method="POST" class="card-body" style="display:flex;flex-direction:column;gap:14px;max-width:540px">
+            <input type="hidden" name="_csrf" value="<?= csrf_token() ?>">
+            <input type="hidden" name="action" value="save_miniapp">
+            <label style="display:flex;align-items:center;gap:8px;cursor:pointer;font-size:.88rem;font-weight:600">
+                <input type="checkbox" name="miniapp_enabled" value="1"<?= $maIsOn ? ' checked' : '' ?><?= !$maInstalled ? ' disabled' : '' ?>>
+                <?= htmlspecialchars($textbotlang['panel']['miniAppStatusLabel'] ?? 'فعال‌سازی مینی‌اپ و دکمه منوی تلگرام') ?>
+            </label>
+            <div class="field" style="margin:0">
+                <label><?= htmlspecialchars($textbotlang['panel']['miniAppThemeLabel'] ?? 'تم رنگی مینی‌اپ') ?></label>
+                <select name="miniapp_theme" class="select">
+                    <?php foreach ($maThemes as $tk => $tl): ?>
+                        <option value="<?= htmlspecialchars($tk) ?>"<?= $maCurTheme === $tk ? ' selected' : '' ?>><?= htmlspecialchars($tl) ?></option>
+                    <?php endforeach; ?>
+                </select>
+            </div>
+            <div class="field" style="margin:0">
+                <label><?= htmlspecialchars($textbotlang['panel']['miniAppBrandNameLabel'] ?? 'نام نمایشی بالای مینی‌اپ (حداکثر ۴۰ کاراکتر)') ?></label>
+                <input type="text" name="miniapp_bot_name" class="input" maxlength="40" value="<?= htmlspecialchars($maBrandName) ?>" placeholder="Ciro">
+            </div>
+            <div>
+                <button type="submit" class="btn btn-primary"><?= icon('check', 14) ?> <?= htmlspecialchars($textbotlang['panel']['miniAppSaveBtn'] ?? 'ذخیره تنظیمات مینی‌اپ') ?></button>
+            </div>
+        </form>
     </div>
 
 <?php elseif ($tab === 'security'): ?>

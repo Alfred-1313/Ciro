@@ -18,6 +18,9 @@ while ($user = $stmt->fetch(PDO::FETCH_ASSOC)) {
     sendmessage($user['id'],$textexpire, null, 'HTML');
     update("user","agent","f","id",$user['id']);
     update("user","expire",null,"id",$user['id']);
+    if (function_exists('rrule_on_agent_deactivated')) {
+        rrule_on_agent_deactivated((string) $user['id']);
+    }
     $textreport = sprintf($textbotlang['hardcoded']['agentExpiredGroupChangedLog'], $user['id'], $user['username']);
     if (strlen($setting['Channel_Report']) > 0) {
         telegram('sendmessage',[
