@@ -501,7 +501,7 @@ if (!function_exists('growth_hub_payload')) {
                 ['text' => '📣 پیام همگانی هوشمند', 'callback_data' => 'bcadm:hub'],
             ],
             [
-                ['text' => '👑 قوانین و سهمیه نمایندگان', 'callback_data' => 'rradm:hub'],
+                ['text' => '👑 قوانین و حداقل فروش نمایندگان', 'callback_data' => 'rradm:hub'],
                 ['text' => "{$pOn} 🎟 کد تخفیف محصولات", 'callback_data' => 'pdadm|hub|0'],
             ],
             [

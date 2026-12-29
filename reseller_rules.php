@@ -527,7 +527,7 @@ if (!function_exists('rrule_revoke_reseller')) {
                 sendmessage($idUser, $msg, null, 'HTML');
             }
             $rep = strtr(
-                (string) ($atx['reportRevoked'] ?? "⚠️ <b>لغو نمایندگی (عدم تحقق سهمیه فروش)</b>\n👤 کاربر: <code>{id}</code> ({username})\n🏷 سطح قبلی: {tier}\n📊 فروش: {sold} / {min} گیگ ({days} روز)"),
+                (string) ($atx['reportRevoked'] ?? "⚠️ <b>لغو نمایندگی (عدم تحقق حداقل فروش)</b>\n👤 کاربر: <code>{id}</code> ({username})\n🏷 سطح قبلی: {tier}\n📊 فروش: {sold} / {min} گیگ ({days} روز)"),
                 [
                     '{id}' => htmlspecialchars($idUser),
                     '{username}' => htmlspecialchars($unameShow),
@@ -779,7 +779,7 @@ if (!function_exists('rrule_agent_status_card')) {
         $lines[] = strtr((string) ($tx['cardCredit'] ?? '💳 <b>اعتبار خرید قابل استفاده:</b> {credit}'), ['{credit}' => $creditText]);
 
         if ($snap['exempt']) {
-            $lines[] = (string) ($tx['cardQuotaExempt'] ?? '♾ <b>سهمیه فروش:</b> معاف');
+            $lines[] = (string) ($tx['cardQuotaExempt'] ?? '♾ <b>حداقل فروش دوره‌ای:</b> معاف');
         } elseif ($snap['quota_active']) {
             $bar = rrule_progress_bar($snap['percent'], 10);
             $lines[] = strtr(
@@ -801,7 +801,7 @@ if (!function_exists('rrule_agent_status_card')) {
                 );
             }
             if ($snap['status'] === 'met') {
-                $lines[] = (string) ($tx['cardQuotaMet'] ?? '✅ سهمیه فروش این دوره تکمیل شده است.');
+                $lines[] = (string) ($tx['cardQuotaMet'] ?? '✅ حداقل فروش این دوره محقق شده است.');
             } elseif ($snap['remaining_gb'] > 0) {
                 $lines[] = strtr(
                     (string) ($tx['cardRemaining'] ?? '🎯 <b>مانده تا حفظ نمایندگی:</b> {rem} گیگ'),
@@ -809,7 +809,7 @@ if (!function_exists('rrule_agent_status_card')) {
                 );
             }
         } else {
-            $lines[] = (string) ($tx['cardQuotaOff'] ?? '📊 <b>سهمیه فروش:</b> بدون محدودیت');
+            $lines[] = (string) ($tx['cardQuotaOff'] ?? '📊 <b>حداقل فروش دوره‌ای:</b> ندارد (آزاد)');
         }
 
         if (!empty($userRow['expire']) && is_numeric($userRow['expire']) && (int) $userRow['expire'] > 0) {
@@ -924,7 +924,7 @@ if (!function_exists('rrule_cron_check')) {
                         $uLang = (string) ($u['lang'] ?? 'fa');
                         $tx = rrule_tx($uLang);
                         $msg = strtr(
-                            (string) ($tx['quotaRenewedNotice'] ?? "✅ <b>سهمیه فروش دوره تکمیل شد!</b>\nفروش: {sold} / {min} گیگ\nدوره جدید تا {date} ({days} روز) تمدید شد."),
+                            (string) ($tx['quotaRenewedNotice'] ?? "✅ <b>حداقل فروش دوره محقق شد!</b>\nفروش: {sold} / {min} گیگ\nدوره جدید تا {date} ({days} روز) تمدید شد."),
                             [
                                 '{sold}' => rrule_format_gb($soldGb),
                                 '{min}' => rrule_format_gb($minGb),
@@ -973,7 +973,7 @@ if (!function_exists('rrule_cron_check')) {
                         $uLang = (string) ($u['lang'] ?? 'fa');
                         $tx = rrule_tx($uLang);
                         $msg = strtr(
-                            (string) ($tx['quotaWarnNotice'] ?? "⚠️ <b>هشدار سهمیه فروش نمایندگی</b>\nفروش فعلی: {sold} / {min} گیگ\nمانده تا حفظ نمایندگی: {rem} گیگ\nزمان باقی‌مانده: {days} روز ({date})"),
+                            (string) ($tx['quotaWarnNotice'] ?? "⚠️ <b>هشدار حداقل فروش نمایندگی</b>\nفروش فعلی: {sold} / {min} گیگ\nمانده تا حفظ نمایندگی: {rem} گیگ\nزمان باقی‌مانده: {days} روز ({date})"),
                             [
                                 '{sold}' => rrule_format_gb($soldGb),
                                 '{min}' => rrule_format_gb($minGb),
@@ -1057,7 +1057,7 @@ if (!function_exists('rrule_build_weekly_report')) {
         }
         if (!empty($atRisk)) {
             $lines[] = '';
-            $lines[] = '⚠️ <b>در معرض تعلیق سهمیه (' . count($atRisk) . '):</b>';
+            $lines[] = '⚠️ <b>در معرض لغو (کمتر از حداقل فروش) (' . count($atRisk) . '):</b>';
             foreach (array_slice($atRisk, 0, 10) as $rk) {
                 $lines[] = '• ' . htmlspecialchars($rk['label']) . ' — ' . rrule_format_gb($rk['sold']) . '/' . rrule_format_gb($rk['min']) . " GB ({$rk['days_left']} روز مانده)";
             }
@@ -1578,10 +1578,10 @@ if (!function_exists('rrule_admin_hub_payload')) {
             return "<b>" . htmlspecialchars(rrule_tier_label($tc, 'fa')) . "</b> ({$counts[$tc]})\n"
                 . "• درخواست: {$on} | حالت: {$mode}\n"
                 . "• حداقل موجودی: <b>" . rrule_format_money($cfg['min_activation_balance'], 'fa') . "</b>\n"
-                . "• سهمیه فروش: <b>{$quota}</b>";
+                . "• حداقل فروش دوره‌ای: <b>{$quota}</b>";
         };
 
-        $text = (string) ($atx['hubTitle'] ?? "👑 <b>مدیریت اعتبار و سهمیه نمایندگان</b>")
+        $text = (string) ($atx['hubTitle'] ?? "👑 <b>مدیریت اعتبار و حداقل فروش نمایندگان</b>")
             . "\n\n<blockquote>" . $fmtTier('n', $tiers['n']) . "</blockquote>"
             . "\n\n<blockquote>" . $fmtTier('n2', $tiers['n2']) . "</blockquote>";
 
@@ -1595,7 +1595,7 @@ if (!function_exists('rrule_admin_hub_payload')) {
                     ['text' => strtr((string) ($atx['listBtn'] ?? '👥 لیست نمایندگان ({n})'), ['{n}' => (string) ($counts['n'] + $counts['n2'])]), 'callback_data' => 'rradm:list:1'],
                 ],
                 [
-                    ['text' => (string) ($atx['runCronBtn'] ?? '🔄 بررسی سهمیه‌ها همین الان'), 'callback_data' => 'rradm:runcron'],
+                    ['text' => (string) ($atx['runCronBtn'] ?? '🔄 بررسی حداقل فروش‌ها همین الان'), 'callback_data' => 'rradm:runcron'],
                 ],
                 [
                     ['text' => (string) ($atx['weeklyReportBtn'] ?? '📊 ارسال گزارش هفتگی به کانال'), 'callback_data' => 'rradm:weekly'],
@@ -1624,7 +1624,7 @@ if (!function_exists('rrule_admin_tier_payload')) {
             . "• حالت فعال‌سازی: <b>{$modeLabel}</b>\n"
             . "• حداقل موجودی/اعتبار: <b>" . rrule_format_money($cfg['min_activation_balance'], 'fa') . "</b>\n"
             . "• فعال‌سازی خودکار: " . ($cfg['auto_activate'] ? '✅ روشن' : '❌ خاموش (تایید ادمین)') . "\n"
-            . "• سهمیه فروش دوره‌ای: " . ($cfg['quota_enabled'] ? '✅ فعال' : '❌ غیرفعال') . "\n"
+            . "• الزام حداقل فروش دوره‌ای: " . ($cfg['quota_enabled'] ? '✅ فعال' : '❌ غیرفعال') . "\n"
             . "• حداقل فروش در دوره: <b>" . rrule_format_gb($cfg['quota_min_gb']) . " GB</b>\n"
             . "• طول دوره فروش: <b>" . (int) $cfg['quota_days'] . " روز</b>\n"
             . "• هشدار قبل از پایان: <b>" . (int) $cfg['warn_days_before'] . " روز</b>\n"
@@ -1641,7 +1641,7 @@ if (!function_exists('rrule_admin_tier_payload')) {
                     ['text' => '💰 حداقل موجودی', 'callback_data' => "rradm:edit:{$t}:min_activation_balance"],
                 ],
                 [
-                    ['text' => ($cfg['quota_enabled'] ? '✅' : '❌') . ' سهمیه فروش', 'callback_data' => "rradm:toggle:{$t}:quota_enabled"],
+                    ['text' => ($cfg['quota_enabled'] ? '✅' : '❌') . ' الزام حداقل فروش', 'callback_data' => "rradm:toggle:{$t}:quota_enabled"],
                     ['text' => '📊 حداقل گیگ', 'callback_data' => "rradm:edit:{$t}:quota_min_gb"],
                 ],
                 [
@@ -1721,23 +1721,23 @@ if (!function_exists('rrule_admin_user_payload')) {
         $unameShow = (!in_array($uname, ['', 'none', 'NOT_USERNAME'], true)) ? '@' . $uname : '—';
         $state = $snap['state'];
 
-        $text = "👤 <b>مدیریت سهمیه نماینده</b>\n\n"
+        $text = "👤 <b>مدیریت حداقل فروش نماینده</b>\n\n"
             . "• آیدی: <code>" . htmlspecialchars($idUser) . "</code> (" . htmlspecialchars($unameShow) . ")\n"
             . "• سطح: <b>" . htmlspecialchars(rrule_tier_label($snap['tier'], 'fa')) . "</b>\n"
             . "• موجودی / اعتبار خرید: <b>" . rrule_format_money($snap['balance'], 'fa') . "</b>\n"
-            . "• معاف از سهمیه: " . ($snap['exempt'] ? '✅ بله' : '❌ خیر') . "\n"
-            . "• سهمیه اختصاصی: <b>" . ($snap['has_custom_gb'] ? rrule_format_gb($snap['min_gb']) . ' GB' : 'پیش‌فرض سطح (' . rrule_format_gb($snap['min_gb']) . ' GB)') . "</b>\n"
+            . "• معاف از حداقل فروش: " . ($snap['exempt'] ? '✅ بله' : '❌ خیر') . "\n"
+            . "• حداقل فروش اختصاصی: <b>" . ($snap['has_custom_gb'] ? rrule_format_gb($snap['min_gb']) . ' GB' : 'پیش‌فرض سطح (' . rrule_format_gb($snap['min_gb']) . ' GB)') . "</b>\n"
             . "• طول دوره: <b>" . ($snap['has_custom_days'] ? $snap['days'] . ' روز (اختصاصی)' : $snap['days'] . ' روز (پیش‌فرض)') . "</b>\n"
             . "• فروش این دوره: <b>" . rrule_format_gb($snap['sold_gb']) . " / " . rrule_format_gb($snap['min_gb']) . " GB</b> (" . $snap['percent'] . "%)\n"
             . "• پایان دوره: <b>" . rrule_format_date($snap['period_end'], 'fa') . "</b>" . ($snap['period_end'] > 0 ? " ({$snap['days_left']} روز مانده)" : '');
 
         $rows = [
             [
-                ['text' => ($snap['exempt'] ? '♾ لغو معافیت' : '♾ معاف از سهمیه'), 'callback_data' => "rradm:uact:{$idUser}:exempt"],
+                ['text' => ($snap['exempt'] ? '♾ لغو معافیت' : '♾ معاف از حداقل فروش'), 'callback_data' => "rradm:uact:{$idUser}:exempt"],
                 ['text' => '🔄 شروع دوره جدید', 'callback_data' => "rradm:uact:{$idUser}:reset"],
             ],
             [
-                ['text' => '📊 سهمیه اختصاصی (GB)', 'callback_data' => "rradm:uact:{$idUser}:editgb"],
+                ['text' => '📊 حداقل فروش اختصاصی (GB)', 'callback_data' => "rradm:uact:{$idUser}:editgb"],
                 ['text' => '📅 دوره اختصاصی (روز)', 'callback_data' => "rradm:uact:{$idUser}:editdays"],
             ],
             [
@@ -1767,7 +1767,7 @@ if (!function_exists('rrule_admin_dispatch')) {
         $text = (string) ($text ?? '');
         $stepNow = (string) ($user['step'] ?? '');
         $atx = rrule_adm_tx('fa');
-        $isEntry = $text !== '' && $text === (string) ($atx['btn'] ?? '👑 قوانین و سهمیه نمایندگان');
+        $isEntry = $text !== '' && $text === (string) ($atx['btn'] ?? '👑 قوانین و حداقل فروش نمایندگان');
         $isCb = strpos($datain, 'rradm:') === 0;
         $isStep = $stepNow === 'rradm_edit' || $stepNow === 'rradm_uedit';
 

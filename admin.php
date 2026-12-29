@@ -15254,6 +15254,19 @@ SMS Forward پرداخت رو با پیامک واقعی بانک تایید م�
         return;
     }
     update("setting", "miniapp_status", $miniapp_new_status);
+    if ($miniapp_new_status === 'onminiapp' && !empty($domainhosts)) {
+        telegram('setChatMenuButton', [
+            'menu_button' => json_encode([
+                'type' => 'web_app',
+                'text' => '📱 پنل کاربری',
+                'web_app' => ['url' => "https://{$domainhosts}/app/"],
+            ], JSON_UNESCAPED_UNICODE),
+        ]);
+    } else {
+        telegram('setChatMenuButton', [
+            'menu_button' => json_encode(['type' => 'default']),
+        ]);
+    }
     $setting = select("setting", "*", null, null, "select");
     Editmessagetext($from_id, $message_id, miniapp_toggle_caption($setting, $textbotlang, $miniAppInstructionText), miniapp_toggle_keyboard($setting, $textbotlang));
 } elseif ($datain == "miniappHubBranding" && $adminrulecheck['rule'] == "administrator") {

@@ -370,7 +370,7 @@ if (floor($TimeLastMessage / 60) >= 1) {
 
 if (strpos($text, "/start ") !== false && $user['step'] != "gettextSystemMessage") {
     $affiliatesid = explode(" ", $text)[1];
-    if (!in_array($affiliatesid, ['start', "usertest", "/start", "buy", "help"])) {
+    if (!in_array($affiliatesid, ['start', "usertest", "/start", "buy", "help", "topup", "services", "support"])) {
         isValidInvitationCode($setting, $from_id, $user['verify'], $user['lang'] ?? 'fa');
         if (feature_value('affiliatesstatus', $user['lang'] ?? 'fa', $setting['affiliatesstatus']) == "offaffiliates") {
             sendmessage($from_id, $textbotlang['users']['affiliates']['offaffiliates'], $keyboard, 'HTML');
@@ -410,7 +410,7 @@ if (strpos($text, "/start ") !== false && $user['step'] != "gettextSystemMessage
             step('home', $from_id);
         }
     } else {
-        $text = $affiliatesid;
+        $text = in_array($affiliatesid, ['topup', 'services', 'support'], true) ? ('/' . $affiliatesid) : $affiliatesid;
     }
 }
 if (intval($user['verify']) == 0 && !in_array($from_id, $admin_ids) && feature_value('verifystart', $user['lang'] ?? 'fa', $setting['verifystart']) == "onverify") {
@@ -847,6 +847,25 @@ if ($text == "/start" || $datain == "start" || $text == "start") {
     }
     // verifybuy / verifybulk / verifytopup: their own entries in the next elseif
     // chain match $verify_resume and run for this same request, checks and all
+} elseif (!empty($user_phone) && (($user['number'] ?? 'none') === 'none' || trim((string) ($user['number'] ?? '')) === '')) {
+    // Fallback for older Telegram clients where WebApp.requestContact sends a
+    // contact message to the bot without returning event.response in JS.
+    if ((string) $contact_id !== (string) $from_id) {
+        sendmessage($from_id, $textbotlang['users']['number']['warning'], null, 'html');
+        return;
+    }
+    if (feature_value('get_number', $user['lang'] ?? 'fa', $setting['get_number']) == "onAuthenticationphone" && !phone_matches_lang($user_phone, $user['lang'] ?? 'fa')) {
+        sendmessage($from_id, strtr($textbotlang['users']['number']['erroriran'], [
+            '{prefixes}' => implode(' / ', array_map(function ($p) {
+                return '+' . $p;
+            }, phone_prefixes_for_lang($user['lang'] ?? 'fa'))),
+        ]), null, 'html');
+        return;
+    }
+    update("user", "number", $user_phone, "id", $from_id);
+    $user['number'] = $user_phone;
+    sendmessage($from_id, $textbotlang['users']['number']['active'], null, 'html');
+    return;
 } elseif ($text == $textbotlang['textbot']['purchasedServices'] || $datain == "backorder" || $text == "/services") {
     $pages = 1;
     update("user", "pagenumber", $pages, "id", $from_id);
