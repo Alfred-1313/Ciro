@@ -33,11 +33,17 @@ $tab = $_GET['tab'] ?? 'appearance';
 
 $themes = [
     'shab' => ['name' => $textbotlang['panel']['settingsThemeShab'], 'desc' => $textbotlang['panel']['settingsThemeShabDesc'], 'c' => ['#14151C', '#1D1E26', '#BA4DFF', '#C44FFF'], 'dark' => true],
+    'gold' => ['name' => $textbotlang['panel']['settingsThemeObsidianGold'], 'desc' => $textbotlang['panel']['settingsThemeObsidianGoldDesc'], 'c' => ['#0B0A08', '#161410', '#FACC15', '#CA8A04'], 'dark' => true],
+    'royal' => ['name' => $textbotlang['panel']['settingsThemeNoirViolet'], 'desc' => $textbotlang['panel']['settingsThemeNoirVioletDesc'], 'c' => ['#07070D', '#12121D', '#A855F7', '#6D28D9'], 'dark' => true],
+    'wealth' => ['name' => $textbotlang['panel']['settingsThemeOldMoney'], 'desc' => $textbotlang['panel']['settingsThemeOldMoneyDesc'], 'c' => ['#06140E', '#0C2219', '#D4AF37', '#10B981'], 'dark' => true],
+    'crimson' => ['name' => $textbotlang['panel']['settingsThemeCrimsonNoir'], 'desc' => $textbotlang['panel']['settingsThemeCrimsonNoirDesc'], 'c' => ['#0D0709', '#191013', '#F43F5E', '#BE123C'], 'dark' => true],
     'navy' => ['name' => $textbotlang['panel']['settingsThemeBlueSea'], 'desc' => $textbotlang['panel']['settingsThemeBlueSeaDesc'], 'c' => ['#0F172A', '#1E293B', '#06B6D4', '#22C55E'], 'dark' => true],
     'purple' => ['name' => $textbotlang['panel']['settingsThemeDreamPurple'], 'desc' => $textbotlang['panel']['settingsThemeDreamPurpleDesc'], 'c' => ['#180D2E', '#231545', '#A855F7', '#F43F5E'], 'dark' => true],
     'emerald' => ['name' => $textbotlang['panel']['settingsThemeEmeraldGreen'], 'desc' => $textbotlang['panel']['settingsThemeEmeraldGreenDesc'], 'c' => ['#0A1F1C', '#132E2A', '#10B981', '#84CC16'], 'dark' => true],
     'sunset' => ['name' => $textbotlang['panel']['settingsThemeWarmSunset'], 'desc' => $textbotlang['panel']['settingsThemeWarmSunsetDesc'], 'c' => ['#1A0D0D', '#2A1615', '#F97316', '#FBBF24'], 'dark' => true],
     'slate' => ['name' => $textbotlang['panel']['settingsThemeBlack'], 'desc' => $textbotlang['panel']['settingsThemeBlackDesc'], 'c' => ['#080808', '#141414', '#E2E8F0', '#22C55E'], 'dark' => true],
+    'azure' => ['name' => $textbotlang['panel']['settingsThemeAzureWhite'], 'desc' => $textbotlang['panel']['settingsThemeAzureWhiteDesc'], 'c' => ['#F5F9FF', '#FFFFFF', '#2563EB', '#1D4ED8'], 'dark' => false],
+    'rose' => ['name' => $textbotlang['panel']['settingsThemeRosePorcelain'], 'desc' => $textbotlang['panel']['settingsThemeRosePorcelainDesc'], 'c' => ['#FFF5F7', '#FFFFFF', '#BE185D', '#DB2777'], 'dark' => false],
     'light' => ['name' => $textbotlang['panel']['settingsThemeLightWhite'], 'desc' => $textbotlang['panel']['settingsThemeLightWhiteDesc'], 'c' => ['#F1F5F9', '#FFFFFF', '#0891B2', '#16A34A'], 'dark' => false],
     'linen' => ['name' => $textbotlang['panel']['settingsThemeCreamPaper'], 'desc' => $textbotlang['panel']['settingsThemeCreamPaperDesc'], 'c' => ['#FAF7F2', '#FFFFFF', '#B87333', '#5D7C4A'], 'dark' => false],
     'mint' => ['name' => $textbotlang['panel']['settingsThemeMintGreen'], 'desc' => $textbotlang['panel']['settingsThemeMintGreenDesc'], 'c' => ['#F0FDF4', '#FFFFFF', '#166534', '#1D4ED8'], 'dark' => false],

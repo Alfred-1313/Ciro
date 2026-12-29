@@ -145,10 +145,12 @@ var _store = window.panelStore || {
 };
 var _THEME_BG = window.PANEL_THEME_BG || {
     shab: '#0f0f13', navy: '#0F172A', purple: '#180D2E', emerald: '#0A1F1C',
-    sunset: '#1A0D0D', slate: '#080808', light: '#F1F5F9',
-    linen: '#FAF7F2', mint: '#F0FDF4', lavender: '#FAF5FF'
+    sunset: '#1A0D0D', slate: '#080808', gold: '#0B0A08', royal: '#07070D',
+    wealth: '#06140E', crimson: '#0D0709',
+    light: '#F1F5F9', linen: '#FAF7F2', mint: '#F0FDF4', lavender: '#FAF5FF',
+    azure: '#F5F9FF', rose: '#FFF5F7'
 };
-var _LIGHT_THEMES = window.PANEL_LIGHT_THEMES || { light: 1, linen: 1, mint: 1, lavender: 1 };
+var _LIGHT_THEMES = window.PANEL_LIGHT_THEMES || { light: 1, linen: 1, mint: 1, lavender: 1, azure: 1, rose: 1 };
 
 window.applyTheme = function (t) {
     if (!_THEME_BG[t]) t = 'shab';
