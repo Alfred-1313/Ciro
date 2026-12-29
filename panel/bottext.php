@@ -190,7 +190,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 // each group named as its screen in the bot names it
 $captionOf = ['myservices' => 'groupServicesCaption', 'subapps' => 'groupSubappsCaption', 'topup' => 'groupTopupCaption', 'topupdisc' => 'groupTopupDiscCaption', 'account' => 'groupAccountCaption',
     'help' => 'groupHelpCaption', 'verify' => 'groupVerifyCaption', 'wheel' => 'groupWheelCaption', 'referral' => 'groupReferralCaption', 'usermgmt' => 'groupUserMgmtCaption', 'buyflow' => 'groupBuyflowCaption',
-    'payg' => 'groupPaygCaption', 'misc' => 'groupMiscCaption', 'msmore' => 'groupMsMoreCaption', 'cvol' => 'groupCvolCaption'];
+    'payg' => 'groupPaygCaption', 'misc' => 'groupMiscCaption', 'msmore' => 'groupMsMoreCaption', 'cvol' => 'groupCvolCaption', 'pdisc' => 'groupPdiscCaption', 'rrule' => 'groupRruleCaption'];
 $groupName = function ($g) use ($bt, $captionOf, $t) {
     if ($g === '') {
         return $t['bottextHomeGroup'];

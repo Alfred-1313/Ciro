@@ -325,6 +325,7 @@ if (!function_exists('um_tab')) {
                 $rows[] = [$b($k['baseVolumePrice'], "setvolumesrc_{$id}"), $b($k['baseTimePrice'], "settimepricesrc_{$id}")];
                 $rows[] = [$b($k['hidePanelForAgent'], "hidepanel_{$id}", 'danger'), $b($k['showHiddenPanels'], "removehide_{$id}", 'success')];
                 $rows[] = [$b($k['agentExpireTime'], "expireset_{$id}")];
+                $rows[] = [$b($tx['Admin']['ResellerRules']['userQuotaBtn'], "rradm:user:{$id}")];
             }
         } else {
             $lang = in_array($u['lang'] ?? '', panel_langs(), true) ? $u['lang'] : 'fa';
@@ -597,14 +598,20 @@ if (!function_exists('stats_keyboard')) {
     function stats_keyboard($lang, $view, $textbotlang)
     {
         $k = $textbotlang['keyboard'];
+        $mk = function ($id, $label) use ($view, $lang) {
+            $prefix = ($view === $id) ? '✅ ' : '';
+            return ['text' => $prefix . $label, 'callback_data' => "{$id}:{$lang}"];
+        };
+        $weekLbl = $k['weeklyStats'] ?? ($lang === 'en' ? '📅 Last 7 days' : '📅 هفتگی (۷ روز)');
+        $d30Lbl = $k['last30Stats'] ?? ($lang === 'en' ? '🗓 Last 30 days' : '🗓 ۳۰ روز اخیر');
         return json_encode(['inline_keyboard' => [
             panel_lang_tabs($lang, "{$view}:%s", null),
-            [['text' => $k['totalStats'], 'callback_data' => "stat_all_bot:{$lang}"]],
-            [['text' => $k['lastHourStats'], 'callback_data' => "hoursago_stat:{$lang}"]],
-            [['text' => $k['today'], 'callback_data' => "today_stat:{$lang}"], ['text' => $k['yesterday'], 'callback_data' => "yesterday_stat:{$lang}"]],
-            [['text' => $k['currentMonth'], 'callback_data' => "month_current_stat:{$lang}"], ['text' => $k['lastMonth'], 'callback_data' => "month_old_stat:{$lang}"]],
+            [$mk('stat_all_bot', $k['totalStats']), $mk('hoursago_stat', $k['lastHourStats'])],
+            [$mk('today_stat', $k['today']), $mk('yesterday_stat', $k['yesterday'])],
+            [$mk('week_stat', $weekLbl), $mk('days30_stat', $d30Lbl)],
+            [$mk('month_current_stat', $k['currentMonth']), $mk('month_old_stat', $k['lastMonth'])],
             [['text' => $k['statsAtDate'], 'callback_data' => "view_stat_time:{$lang}"]],
-        ]]);
+        ]], JSON_UNESCAPED_UNICODE);
     }
     function stats_header($lang, $textbotlang)
     {
@@ -617,58 +624,242 @@ if (!function_exists('stats_keyboard')) {
         $st->execute($params);
         return $st->fetch(PDO::FETCH_ASSOC) ?: [];
     }
-    // a period (unix times, both ends included) for one language: the
-    // $tplKey text (lastHour, today, yesterday, thisMonth, lastMonth,
-    // selectedRange) filled in
+    function stats_gw_names($textbotlang): array
+    {
+        return [
+            'cart to cart' => $textbotlang['textbot']['cartToCart'] ?? 'کارت‌به‌کارت',
+            'aqayepardakht' => $textbotlang['textbot']['aqayePardakht'] ?? 'آقای پرداخت',
+            'zarinpal' => $textbotlang['textbot']['zarinPal'] ?? 'زرین‌پال',
+            'plisio' => $textbotlang['textbot']['nowPayment'] ?? 'پلیسیو',
+            'arze digital offline' => $textbotlang['textbot']['nowPaymentTron'] ?? 'ارز دیجیتال آفلاین',
+            'Currency Rial 1' => $textbotlang['textbot']['iranPay2'] ?? 'درگاه ریالی ۱',
+            'Currency Rial 2' => $textbotlang['textbot']['iranPay3'] ?? 'درگاه ریالی ۲',
+            'Currency Rial 3' => $textbotlang['textbot']['iranPay1'] ?? 'درگاه ریالی ۳',
+            'paymentnotverify' => $textbotlang['textbot']['paymentNotVerify'] ?? 'پرداخت بدون احراز',
+            'Star Telegram' => $textbotlang['textbot']['starTelegram'] ?? 'استارز تلگرام',
+            'USDT-BEP20' => $textbotlang['textbot']['usdtbepPayment'] ?? 'USDT-BEP20',
+            'frenzyex' => 'FrenzyEx',
+            'FrenzyEx' => 'FrenzyEx',
+        ];
+    }
+    function stats_fmt_dt(int $ts, string $lang): string
+    {
+        if ($lang === 'fa' && function_exists('jdate')) {
+            return (string) jdate('Y/m/d H:i', $ts, '', 'Asia/Tehran', 'en');
+        }
+        return date('Y/m/d H:i', $ts);
+    }
+    function stats_parse_date_input(string $raw, bool $endOfDay = false): ?int
+    {
+        $s = strtr(trim($raw), [
+            '۰' => '0', '۱' => '1', '۲' => '2', '۳' => '3', '۴' => '4',
+            '۵' => '5', '۶' => '6', '۷' => '7', '۸' => '8', '۹' => '9',
+            '٠' => '0', '١' => '1', '٢' => '2', '٣' => '3', '٤' => '4',
+            '٥' => '5', '٦' => '6', '٧' => '7', '٨' => '8', '٩' => '9',
+            '-' => '/',
+        ]);
+        if (!preg_match('/^(\d{4})\/(\d{1,2})\/(\d{1,2})$/', $s, $m)) {
+            return null;
+        }
+        $y = (int) $m[1];
+        $mo = (int) $m[2];
+        $d = (int) $m[3];
+        if ($mo < 1 || $mo > 12 || $d < 1 || $d > 31) {
+            return null;
+        }
+        $h = $endOfDay ? 23 : 0;
+        $mi = $endOfDay ? 59 : 0;
+        $se = $endOfDay ? 59 : 0;
+        if ($y >= 1300 && $y <= 1500 && function_exists('jmktime')) {
+            return (int) jmktime($h, $mi, $se, $mo, $d, $y);
+        }
+        if ($y >= 1970 && checkdate($mo, $d, $y)) {
+            $ts = strtotime(sprintf('%04d-%02d-%02d %02d:%02d:%02d', $y, $mo, $d, $h, $mi, $se));
+            return $ts !== false ? (int) $ts : null;
+        }
+        return null;
+    }
+    // a period (unix times, both ends included) for one language: clean layout
+    // with complete revenue, orders, volume, renewals, extras, deposits, buyers & gateways
     function stats_period_text($lang, $tplKey, $fromTs, $toTs, $textbotlang)
     {
+        global $pdo;
         if (function_exists('wallet_ensure_schema')) {
             wallet_ensure_schema();
+        }
+        $fromTs = (int) $fromTs;
+        $toTs = (int) $toTs;
+        if ($fromTs > $toTs) {
+            [$fromTs, $toTs] = [$toTs, $fromTs];
         }
         $test = $textbotlang['common']['labels']['testServiceName'];
         $cur = currency_for_lang($lang);
         [$iw, $ip] = stats_lang_where($lang, 'i');
+        [$bw, $bp] = stats_lang_where($lang, 'i', false);
         [$sw, $sp] = stats_lang_where($lang, 's', false);
+        [$pw, $pp] = stats_lang_where($lang, 'p');
         [$uw, $up] = user_lang_where($lang);
-        // invoices and users keep unix times, service_other a 'Y/m/d H:i:s' text
-        $ts = [(string) $fromTs, (string) $toTs];
+
+        $ts = [$fromTs, $toTs];
         $dt = [date('Y/m/d H:i:s', $fromTs), date('Y/m/d H:i:s', $toTs)];
-        $orders = stats_one("SELECT COUNT(*) c, COALESCE(SUM(i.price_product), 0) s FROM invoice i WHERE i.time_sell BETWEEN ? AND ? AND i.Status != 'Unpaid' AND i.name_product != ? AND {$iw}", array_merge($ts, [$test], $ip));
-        $tests = stats_one("SELECT COUNT(*) c FROM invoice i WHERE i.time_sell BETWEEN ? AND ? AND i.name_product = ? AND {$iw}", array_merge($ts, [$test], $ip));
+        $paidInv = "LOWER(COALESCE(i.Status, '')) NOT IN ('unpaid', 'unpiad', 'removebyadmin')";
+        $invTime = "i.time_sell REGEXP '^[0-9]+$' AND CAST(i.time_sell AS UNSIGNED) BETWEEN ? AND ?";
+
+        $orders = stats_one(
+            "SELECT COUNT(*) c, COALESCE(SUM(CAST(i.price_product AS DECIMAL(18,2))), 0) s, COALESCE(SUM(CASE WHEN i.Volume REGEXP '^[0-9]+(\\.[0-9]+)?$' THEN CAST(i.Volume AS DECIMAL(18,2)) ELSE 0 END), 0) gb FROM invoice i WHERE {$invTime} AND {$paidInv} AND i.name_product != ? AND {$iw}",
+            array_merge($ts, [$test], $ip)
+        );
+        $buyers = (int) (stats_one(
+            "SELECT COUNT(DISTINCT i.id_user) c FROM invoice i WHERE {$invTime} AND {$paidInv} AND i.name_product != ? AND {$bw}",
+            array_merge($ts, [$test], $bp)
+        )['c'] ?? 0);
+        $tests = stats_one(
+            "SELECT COUNT(*) c FROM invoice i WHERE {$invTime} AND i.name_product = ? AND {$iw}",
+            array_merge($ts, [$test], $ip)
+        );
+
         $other = [];
+        $otherSum = 0.0;
+        $soTime = "((s.time REGEXP '^[0-9]+$' AND CAST(s.time AS UNSIGNED) BETWEEN ? AND ?) OR (s.time NOT REGEXP '^[0-9]+$' AND s.time BETWEEN ? AND ?))";
         foreach (['extend_user', 'extra_user', 'extra_time_user', 'change_location'] as $type) {
-            $paid = $type === 'extend_user' ? " AND s.status != 'unpaid'" : '';
-            $other[$type] = stats_one("SELECT COUNT(*) c, COALESCE(SUM(s.price), 0) s FROM service_other s WHERE s.time BETWEEN ? AND ? AND s.type = ?{$paid} AND {$sw}", array_merge($dt, [$type], $sp));
+            $paid = $type === 'extend_user' ? " AND LOWER(COALESCE(s.status, '')) != 'unpaid'" : '';
+            $row = stats_one(
+                "SELECT COUNT(*) c, COALESCE(SUM(CAST(s.price AS DECIMAL(18,2))), 0) s FROM service_other s WHERE {$soTime} AND s.type = ?{$paid} AND {$sw}",
+                array_merge($ts, $dt, [$type], $sp)
+            );
+            $other[$type] = $row;
+            $otherSum += (float) ($row['s'] ?? 0);
         }
-        $newUsers = stats_one("SELECT COUNT(*) c FROM user WHERE register BETWEEN ? AND ? AND register != 'none' AND {$uw}", array_merge($ts, $up));
-        $args = [
-            $orders['c'] ?? 0, money($orders['s'] ?? 0, $cur),
-            $other['extend_user']['c'] ?? 0, money($other['extend_user']['s'] ?? 0, $cur),
-            $other['extra_user']['c'] ?? 0, money($other['extra_user']['s'] ?? 0, $cur),
-            $other['extra_time_user']['c'] ?? 0, money($other['extra_time_user']['s'] ?? 0, $cur),
-            $other['change_location']['c'] ?? 0, money($other['change_location']['s'] ?? 0, $cur),
-            $tests['c'] ?? 0, $newUsers['c'] ?? 0,
+
+        $newUsers = stats_one(
+            "SELECT COUNT(*) c FROM user WHERE register REGEXP '^[0-9]+$' AND CAST(register AS UNSIGNED) BETWEEN ? AND ? AND {$uw}",
+            array_merge($ts, $up)
+        );
+
+        // Deposits (Payment_report) within the exact period
+        $tzOff = (int) date('Z');
+        $paySecExpr = "(CASE WHEN p.time REGEXP '^[0-9]+$' THEN CAST(p.time AS UNSIGNED) ELSE TIMESTAMPDIFF(SECOND, '1970-01-01 00:00:00', STR_TO_DATE(p.time, '%Y/%m/%d %H:%i:%s')) - {$tzOff} END)";
+        $payRows = [];
+        $depCount = 0;
+        $depSum = 0.0;
+        try {
+            $pst = $pdo->prepare(
+                "SELECT p.Payment_Method m, COUNT(*) c, COALESCE(SUM(CAST(p.price AS DECIMAL(18,2))), 0) s FROM Payment_report p WHERE LOWER(COALESCE(p.payment_Status, '')) IN ('paid', 'success') AND p.Payment_Method NOT IN ('add balance by admin', 'low balance by admin') AND {$paySecExpr} BETWEEN ? AND ? AND {$pw} GROUP BY p.Payment_Method ORDER BY s DESC"
+            );
+            $pst->execute(array_merge($ts, $pp));
+            $payRows = $pst->fetchAll(PDO::FETCH_ASSOC) ?: [];
+            foreach ($payRows as $pr) {
+                $depCount += (int) ($pr['c'] ?? 0);
+                $depSum += (float) ($pr['s'] ?? 0);
+            }
+        } catch (Throwable $e) {
+            error_log('stats_period_text pay: ' . $e->getMessage());
+        }
+
+        $orderSum = (float) ($orders['s'] ?? 0);
+        $totalRev = $orderSum + $otherSum;
+        $soldGb = round((float) ($orders['gb'] ?? 0), 1);
+
+        $isEn = ($lang === 'en');
+        $titles = $isEn ? [
+            'lastHour' => 'Statistics — Last 1 Hour',
+            'today' => 'Statistics — Today',
+            'yesterday' => 'Statistics — Yesterday',
+            'weekly' => 'Statistics — Last 7 Days',
+            'last30' => 'Statistics — Last 30 Days',
+            'thisMonth' => 'Statistics — Current Month',
+            'lastMonth' => 'Statistics — Previous Month',
+            'selectedRange' => 'Statistics — Selected Range',
+        ] : [
+            'lastHour' => 'آمار ۱ ساعت گذشته',
+            'today' => 'آمار امروز',
+            'yesterday' => 'آمار دیروز',
+            'weekly' => 'آمار هفتگی (۷ روز اخیر)',
+            'last30' => 'آمار ۳۰ روز اخیر',
+            'thisMonth' => 'آمار ماه فعلی',
+            'lastMonth' => 'آمار ماه گذشته',
+            'selectedRange' => 'آمار بازه انتخابی',
         ];
-        if ($tplKey !== 'lastHour') {
-            array_unshift($args, $dt[0], $dt[1]);
+        $title = $titles[$tplKey] ?? ($isEn ? 'Period Statistics' : 'آمار بازه زمانی');
+        $fromDisp = stats_fmt_dt($fromTs, $lang);
+        $toDisp = stats_fmt_dt($toTs, $lang);
+        $gwNames = stats_gw_names($textbotlang);
+
+        $lines = [];
+        $lines[] = trim(stats_header($lang, $textbotlang));
+        $lines[] = "📊 <b>{$title}</b>";
+        $lines[] = '━━━━━━━━━━━━━━━━━━';
+        if ($isEn) {
+            $lines[] = "📅 <b>From:</b> <code>{$fromDisp}</code>";
+            $lines[] = "📅 <b>To:</b> <code>{$toDisp}</code>";
+            $lines[] = '';
+            $lines[] = '💰 <b>Total Period Revenue:</b> <code>' . money($totalRev, $cur) . '</code>';
+            $lines[] = '🛍 <b>New Orders:</b> <code>' . number_format((int) ($orders['c'] ?? 0)) . '</code> — ' . money($orderSum, $cur) . ($soldGb > 0 ? " (<code>{$soldGb} GB</code>)" : '');
+            $lines[] = '🔄 <b>Renewals:</b> <code>' . number_format((int) ($other['extend_user']['c'] ?? 0)) . '</code> — ' . money($other['extend_user']['s'] ?? 0, $cur);
+            $lines[] = '📦 <b>Extra Volume:</b> <code>' . number_format((int) ($other['extra_user']['c'] ?? 0)) . '</code> — ' . money($other['extra_user']['s'] ?? 0, $cur);
+            $lines[] = '⏱ <b>Extra Time:</b> <code>' . number_format((int) ($other['extra_time_user']['c'] ?? 0)) . '</code> — ' . money($other['extra_time_user']['s'] ?? 0, $cur);
+            $lines[] = '📍 <b>Location Changes:</b> <code>' . number_format((int) ($other['change_location']['c'] ?? 0)) . '</code> — ' . money($other['change_location']['s'] ?? 0, $cur);
+            $lines[] = '';
+            $lines[] = '👥 <b>New Users:</b> <code>' . number_format((int) ($newUsers['c'] ?? 0)) . '</code> | 🛒 <b>Buyers:</b> <code>' . number_format($buyers) . '</code>';
+            $lines[] = '🧪 <b>Test Accounts:</b> <code>' . number_format((int) ($tests['c'] ?? 0)) . '</code>';
+            $lines[] = '';
+            $lines[] = '💳 <b>Paid Deposits:</b> <code>' . number_format($depCount) . '</code> — <code>' . money($depSum, $cur) . '</code>';
+            foreach ($payRows as $g) {
+                $gName = htmlspecialchars((string) ($gwNames[$g['m']] ?? $g['m']));
+                $lines[] = "  ▫️ {$gName}: <code>" . number_format((int) $g['c']) . '</code> — ' . money($g['s'], $cur);
+            }
+        } else {
+            $lines[] = "📅 <b>از:</b> <code>{$fromDisp}</code>";
+            $lines[] = "📅 <b>تا:</b> <code>{$toDisp}</code>";
+            $lines[] = '';
+            $lines[] = '💰 <b>جمع کل درآمد دوره:</b> <code>' . money($totalRev, $cur) . '</code>';
+            $lines[] = '🛍 <b>سفارش‌های جدید:</b> <code>' . number_format((int) ($orders['c'] ?? 0)) . '</code> عدد — ' . money($orderSum, $cur) . ($soldGb > 0 ? " (<code>{$soldGb} GB</code>)" : '');
+            $lines[] = '🔄 <b>تمدیدها:</b> <code>' . number_format((int) ($other['extend_user']['c'] ?? 0)) . '</code> عدد — ' . money($other['extend_user']['s'] ?? 0, $cur);
+            $lines[] = '📦 <b>حجم اضافه:</b> <code>' . number_format((int) ($other['extra_user']['c'] ?? 0)) . '</code> عدد — ' . money($other['extra_user']['s'] ?? 0, $cur);
+            $lines[] = '⏱ <b>زمان اضافه:</b> <code>' . number_format((int) ($other['extra_time_user']['c'] ?? 0)) . '</code> عدد — ' . money($other['extra_time_user']['s'] ?? 0, $cur);
+            $lines[] = '📍 <b>تغییر لوکیشن:</b> <code>' . number_format((int) ($other['change_location']['c'] ?? 0)) . '</code> عدد — ' . money($other['change_location']['s'] ?? 0, $cur);
+            $lines[] = '';
+            $lines[] = '👥 <b>کاربران جدید:</b> <code>' . number_format((int) ($newUsers['c'] ?? 0)) . '</code> نفر | 🛒 <b>خریداران دوره:</b> <code>' . number_format($buyers) . '</code> نفر';
+            $lines[] = '🧪 <b>اکانت‌های تست:</b> <code>' . number_format((int) ($tests['c'] ?? 0)) . '</code> عدد';
+            $lines[] = '';
+            $lines[] = '💳 <b>واریزی‌های موفق:</b> <code>' . number_format($depCount) . '</code> مورد — <code>' . money($depSum, $cur) . '</code>';
+            foreach ($payRows as $g) {
+                $gName = htmlspecialchars((string) ($gwNames[$g['m']] ?? $g['m']));
+                $lines[] = "  ▫️ {$gName}: <code>" . number_format((int) $g['c']) . '</code> مورد — ' . money($g['s'], $cur);
+            }
         }
-        // ⏱ what the hourly services brought in over the same period
-        return stats_header($lang, $textbotlang) . vsprintf($textbotlang['Admin']['stats'][$tplKey], $args) . payg_stats_line($lang, $fromTs, $toTs);
+        return implode("\n", $lines) . payg_stats_line($lang, $fromTs, $toTs);
     }
-    // [from, to] unix times of a named period
-    function stats_period_range($view)
+    // [from, to] unix times of a named period (uses Jalali calendar months for Persian tab)
+    function stats_period_range($view, $lang = 'fa')
     {
         switch ($view) {
             case 'hoursago_stat':
                 return [time() - 3600, time()];
             case 'yesterday_stat':
-                return [strtotime('yesterday'), strtotime('today') - 1];
+                return [strtotime('yesterday 00:00:00'), strtotime('today 00:00:00') - 1];
             case 'today_stat':
-                return [strtotime('today'), time()];
+                return [strtotime('today 00:00:00'), time()];
+            case 'week_stat':
+                return [strtotime('today -6 days 00:00:00'), time()];
+            case 'days30_stat':
+                return [strtotime('today -29 days 00:00:00'), time()];
             case 'month_old_stat':
+                if ($lang === 'fa' && function_exists('jdate') && function_exists('jmktime')) {
+                    $jy = (int) jdate('Y', time(), '', 'Asia/Tehran', 'en');
+                    $jm = (int) jdate('n', time(), '', 'Asia/Tehran', 'en');
+                    $py = $jm === 1 ? $jy - 1 : $jy;
+                    $pm = $jm === 1 ? 12 : $jm - 1;
+                    return [(int) jmktime(0, 0, 0, $pm, 1, $py), (int) jmktime(0, 0, 0, $jm, 1, $jy) - 1];
+                }
                 return [strtotime('first day of last month 00:00:00'), strtotime('first day of this month 00:00:00') - 1];
             default: // month_current_stat
-                return [strtotime('first day of this month 00:00:00'), strtotime('first day of next month 00:00:00') - 1];
+                if ($lang === 'fa' && function_exists('jdate') && function_exists('jmktime')) {
+                    $jy = (int) jdate('Y', time(), '', 'Asia/Tehran', 'en');
+                    $jm = (int) jdate('n', time(), '', 'Asia/Tehran', 'en');
+                    return [(int) jmktime(0, 0, 0, $jm, 1, $jy), time()];
+                }
+                return [strtotime('first day of this month 00:00:00'), time()];
         }
     }
     function stats_overall_text($lang, $textbotlang)
@@ -684,33 +875,22 @@ if (!function_exists('stats_keyboard')) {
         [$pw, $pp] = stats_lang_where($lang, 'p');
         [$uw, $up] = user_lang_where($lang);
         $active = "i.Status IN ('active', 'end_of_time', 'end_of_volume', 'sendedwarn', 'send_on_hold')";
+        $paidInv = "LOWER(COALESCE(i.Status, '')) NOT IN ('unpaid', 'unpiad', 'removebyadmin')";
         $users = (int) (um_lang_counts()[$lang] ?? 0);
         // buyers are this tab's users, so the conversion rate stays a share of them
         [$bw, $bp] = stats_lang_where($lang, 'i', false);
-        $buyers = (int) (stats_one("SELECT COUNT(DISTINCT i.id_user) c FROM invoice i WHERE i.Status != 'Unpaid' AND {$bw}", $bp)['c'] ?? 0);
+        $buyers = (int) (stats_one("SELECT COUNT(DISTINCT i.id_user) c FROM invoice i WHERE {$paidInv} AND {$bw}", $bp)['c'] ?? 0);
         $tests = (int) (stats_one("SELECT COUNT(*) c FROM invoice i WHERE i.name_product = ? AND {$iw}", array_merge([$test], $ip))['c'] ?? 0);
-        $all = stats_one("SELECT COUNT(*) c, COALESCE(SUM(i.price_product), 0) s FROM invoice i WHERE i.Status != 'Unpaid' AND i.name_product != ? AND {$iw}", array_merge([$test], $ip));
-        $act = stats_one("SELECT COUNT(*) c, COALESCE(SUM(i.price_product), 0) s FROM invoice i WHERE {$active} AND i.name_product != ? AND {$iw}", array_merge([$test], $ip));
-        $extendSum = (float) (stats_one("SELECT COALESCE(SUM(s.price), 0) s FROM service_other s WHERE s.type = 'extend_user' AND {$sw}", $sp)['s'] ?? 0);
+        $all = stats_one("SELECT COUNT(*) c, COALESCE(SUM(CAST(i.price_product AS DECIMAL(18,2))), 0) s FROM invoice i WHERE {$paidInv} AND i.name_product != ? AND {$iw}", array_merge([$test], $ip));
+        $act = stats_one("SELECT COUNT(*) c, COALESCE(SUM(CAST(i.price_product AS DECIMAL(18,2))), 0) s FROM invoice i WHERE {$active} AND i.name_product != ? AND {$iw}", array_merge([$test], $ip));
+        $extendSum = (float) (stats_one("SELECT COALESCE(SUM(CAST(s.price AS DECIMAL(18,2))), 0) s FROM service_other s WHERE s.type = 'extend_user' AND LOWER(COALESCE(s.status, '')) != 'unpaid' AND {$sw}", $sp)['s'] ?? 0);
         // a month at yesterday's pace
-        $yesterday = (float) (stats_one("SELECT COALESCE(SUM(i.price_product), 0) s FROM invoice i WHERE i.time_sell BETWEEN ? AND ? AND {$active} AND i.name_product != ? AND {$iw}", array_merge([(string) strtotime('yesterday'), (string) (strtotime('today') - 1), $test], $ip))['s'] ?? 0);
+        $yesterday = (float) (stats_one("SELECT COALESCE(SUM(CAST(i.price_product AS DECIMAL(18,2))), 0) s FROM invoice i WHERE i.time_sell REGEXP '^[0-9]+$' AND CAST(i.time_sell AS UNSIGNED) BETWEEN ? AND ? AND {$active} AND i.name_product != ? AND {$iw}", array_merge([strtotime('yesterday 00:00:00'), strtotime('today 00:00:00') - 1, $test], $ip))['s'] ?? 0);
         $activeSum = (float) ($act['s'] ?? 0);
         $agents = stats_one("SELECT SUM(agent != 'f') a, SUM(agent = 'n') n, SUM(agent = 'n2') n2 FROM user WHERE {$uw}", $up);
         $panels = (int) $pdo->query("SELECT COUNT(*) FROM marzban_panel")->fetchColumn();
-        $gwNames = [
-            'cart to cart' => $textbotlang['textbot']['cartToCart'],
-            'aqayepardakht' => $textbotlang['textbot']['aqayePardakht'],
-            'zarinpal' => $textbotlang['textbot']['zarinPal'],
-            'plisio' => $textbotlang['textbot']['nowPayment'],
-            'arze digital offline' => $textbotlang['textbot']['nowPaymentTron'],
-            'Currency Rial 1' => $textbotlang['textbot']['iranPay2'],
-            'Currency Rial 2' => $textbotlang['textbot']['iranPay3'],
-            'Currency Rial 3' => $textbotlang['textbot']['iranPay1'],
-            'paymentnotverify' => $textbotlang['textbot']['paymentNotVerify'],
-            'Star Telegram' => $textbotlang['textbot']['starTelegram'],
-            'USDT-BEP20' => $textbotlang['textbot']['usdtbepPayment'],
-        ];
-        $st = $pdo->prepare("SELECT p.Payment_Method m, COUNT(*) c, COALESCE(SUM(p.price), 0) s FROM Payment_report p WHERE p.payment_Status = 'paid' AND p.Payment_Method NOT IN ('add balance by admin', 'low balance by admin') AND {$pw} GROUP BY p.Payment_Method");
+        $gwNames = stats_gw_names($textbotlang);
+        $st = $pdo->prepare("SELECT p.Payment_Method m, COUNT(*) c, COALESCE(SUM(CAST(p.price AS DECIMAL(18,2))), 0) s FROM Payment_report p WHERE LOWER(COALESCE(p.payment_Status, '')) IN ('paid', 'success') AND p.Payment_Method NOT IN ('add balance by admin', 'low balance by admin') AND {$pw} GROUP BY p.Payment_Method ORDER BY s DESC");
         $st->execute($pp);
         $gateways = '';
         foreach ($st->fetchAll(PDO::FETCH_ASSOC) as $g) {
@@ -4943,11 +5123,76 @@ if (!function_exists('miniapp_toggle_caption')) {
         return $caption;
     }
 }
+if (!function_exists('miniapp_themes_catalog')) {
+    function miniapp_themes_catalog($textbotlang)
+    {
+        $k = $textbotlang['keyboard'] ?? [];
+        return [
+            'royal'   => $k['miniAppThemeRoyal']   ?? '🟣 کهکشان (پیش‌فرض)',
+            'gold'    => $k['miniAppThemeGold']    ?? '🟡 طلای سیاه',
+            'azure'   => $k['miniAppThemeAzure']   ?? '🔵 آسمان (روشن)',
+            'wealth'  => $k['miniAppThemeWealth']  ?? '🟢 زمرد سلطنتی',
+            'crimson' => $k['miniAppThemeCrimson'] ?? '🔴 یاقوت شب',
+            'ocean'   => $k['miniAppThemeOcean']   ?? '🌊 اقیانوس',
+            'noir'    => $k['miniAppThemeNoir']    ?? '⚪️ کربن',
+        ];
+    }
+}
+if (!function_exists('miniapp_current_theme')) {
+    function miniapp_current_theme($setting)
+    {
+        $cur = strtolower(trim((string) ($setting['miniapp_theme'] ?? 'royal')));
+        $allowed = ['royal', 'gold', 'azure', 'wealth', 'crimson', 'ocean', 'noir'];
+        return in_array($cur, $allowed, true) ? $cur : 'royal';
+    }
+}
+if (!function_exists('miniapp_theme_keyboard')) {
+    function miniapp_theme_keyboard($setting, $textbotlang)
+    {
+        $cur = miniapp_current_theme($setting);
+        $list = miniapp_themes_catalog($textbotlang);
+        $rows = [];
+        $pair = [];
+        foreach ($list as $key => $label) {
+            $active = ($key === $cur);
+            $pair[] = [
+                'text' => ($active ? '✅ ' : '') . $label,
+                'callback_data' => 'miniappSetTheme_' . $key,
+                'style' => $active ? 'success' : 'primary',
+            ];
+            if (count($pair) === 2) {
+                $rows[] = $pair;
+                $pair = [];
+            }
+        }
+        if (!empty($pair)) {
+            $rows[] = $pair;
+        }
+        $rows[] = [['text' => $textbotlang['users']['backbtn'], 'callback_data' => 'miniappHubBack']];
+        return json_encode(['inline_keyboard' => $rows]);
+    }
+}
+if (!function_exists('miniapp_theme_caption')) {
+    function miniapp_theme_caption($setting, $textbotlang)
+    {
+        $cur = miniapp_current_theme($setting);
+        $list = miniapp_themes_catalog($textbotlang);
+        $curName = $list[$cur] ?? $cur;
+        $tpl = $textbotlang['keyboard']['miniAppThemeTitle']
+            ?? "🎨 <b>تم رنگی مینی‌اپ</b>\n\nتم فعال فعلی: <b>%s</b>\n\nیکی از تم‌های زیر را انتخاب کنید تا ظاهر مینی‌اپ برای تمام کاربران و نمایندگان تغییر کند:";
+        $cap = sprintf($tpl, htmlspecialchars((string) $curName, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8'));
+        if (!miniapp_installed()) {
+            $cap .= "\n\n" . $textbotlang['keyboard']['miniAppNotInstalled'];
+        }
+        return $cap;
+    }
+}
 if (!function_exists('miniapp_hub_keyboard')) {
     function miniapp_hub_keyboard($textbotlang)
     {
         return json_encode(['inline_keyboard' => [
             [['text' => $textbotlang['keyboard']['miniAppToggleBtn'], 'callback_data' => 'miniappHubToggle']],
+            [['text' => $textbotlang['keyboard']['miniAppThemeBtn'] ?? '🎨 تم رنگی مینی‌اپ', 'callback_data' => 'miniappHubTheme']],
             [['text' => $textbotlang['keyboard']['miniAppBrandingHubBtn'], 'callback_data' => 'miniappHubBranding']]
         ]]);
     }
@@ -4965,6 +5210,45 @@ if (!function_exists('miniapp_hub_caption')) {
         return $cap;
     }
 }
+if (!function_exists('miniapp_sync_bot_avatar')) {
+    function miniapp_sync_bot_avatar()
+    {
+        global $APIKEY;
+        $me = telegram('getMe', []);
+        $botId = $me['result']['id'] ?? null;
+        if (!$botId) {
+            return false;
+        }
+        $photos = telegram('getUserProfilePhotos', ['user_id' => $botId, 'limit' => 1]);
+        $sizes = $photos['result']['photos'][0] ?? [];
+        if (empty($sizes) || !is_array($sizes)) {
+            return false;
+        }
+        $best = end($sizes);
+        $fid = $best['file_id'] ?? '';
+        if ($fid === '') {
+            return false;
+        }
+        $resp = getFileddire($fid);
+        if (empty($resp['ok']) || empty($resp['result']['file_path'])) {
+            return false;
+        }
+        $fileUrl = "https://api.telegram.org/file/bot$APIKEY/" . $resp['result']['file_path'];
+        $content = @file_get_contents($fileUrl);
+        if (!is_string($content) || $content === '') {
+            return false;
+        }
+        $dir = dirname(miniapp_logo_path());
+        if (!is_dir($dir) && !@mkdir($dir, 0755, true)) {
+            return false;
+        }
+        if (@file_put_contents(miniapp_logo_path(), $content) === false) {
+            return false;
+        }
+        update("setting", "miniapp_bot_logo", "1");
+        return true;
+    }
+}
 if (!function_exists('miniapp_branding_keyboard')) {
     function miniapp_branding_keyboard($setting, $textbotlang)
     {
@@ -4972,6 +5256,7 @@ if (!function_exists('miniapp_branding_keyboard')) {
         $hasName = !empty($setting['miniapp_bot_name']);
         $buttons = [
             [['text' => $textbotlang['keyboard']['miniAppSetLogoBtn'], 'callback_data' => 'miniappSetLogo']],
+            [['text' => $textbotlang['keyboard']['miniAppUseBotAvatarBtn'] ?? '🤖 استفاده از عکس پروفایل ربات', 'callback_data' => 'miniappUseBotAvatar']],
             [['text' => $textbotlang['keyboard']['miniAppSetNameBtn'], 'callback_data' => 'miniappSetName']]
         ];
         if ($hasLogo || $hasName) {
@@ -8067,6 +8352,18 @@ if (function_exists('rbsvc_admin_dispatch') && rbsvc_admin_dispatch()) {
 }
 // directpay.php: 💳 پرداخت مستقیم - its switch in 🛒 وضعیت قابلیت‌های فروشگاه and its settings hub
 if (function_exists('dpay_admin_dispatch') && dpay_admin_dispatch()) {
+    return;
+}
+// product_discounts.php: 🎟 کد تخفیف اختصاصی محصولات (multiple codes per product)
+if (function_exists('pdisc_admin_dispatch') && pdisc_admin_dispatch()) {
+    return;
+}
+// reseller_rules.php: 👑 قوانین اعتبار و سهمیه فروش نمایندگان
+if (function_exists('rrule_admin_dispatch') && rrule_admin_dispatch()) {
+    return;
+}
+// growth_automation.php: 🚀 مرکز رشد، تبلیغات، اتوماسیون و ارسال همگانی هوشمند
+if (function_exists('growth_admin_dispatch') && growth_admin_dispatch()) {
     return;
 }
 // backup_import.php: 📥 a backup handed to the bot (🗄 تنظیمات بکاپ) - one
@@ -11412,7 +11709,7 @@ if (in_array($text, $textadmin) || $datain == "admin") {    if ($datain == "admi
     // closest logical place for the button-customization tool's entry point:
     // right where the admin is already managing which channels exist
     sendmessage($from_id, "🎨 رنگ/ایموجی/چیدمان/نام دکمه‌های کانال‌ها رو هم می‌تونی از اینجا تنظیم کنی 👇\n🎯 و اینکه عضویت هر کانال برای کی اجباری باشه.", json_encode(['inline_keyboard' => [[['text' => '📯 دکمه‌های کانال', 'callback_data' => 'chnbtn_hub', 'style' => 'primary']], [['text' => $textbotlang['Admin']['channel']['gateBtn'], 'callback_data' => 'chngate:fa', 'style' => 'primary']]]]), 'HTML');
-} elseif ($text == $textbotlang['Admin']['Status']['btn'] || preg_match('/^(stat_all_bot|hoursago_stat|today_stat|yesterday_stat|month_current_stat|month_old_stat)(?::([a-z]{2}))?$/', (string) $datain, $stat_m)) {
+} elseif ($text == $textbotlang['Admin']['Status']['btn'] || preg_match('/^(stat_all_bot|hoursago_stat|today_stat|yesterday_stat|week_stat|days30_stat|month_current_stat|month_old_stat)(?::([a-z]{2}))?$/', (string) $datain, $stat_m)) {
     // one language at a time (stats_keyboard); a button from before the tabs
     // carries no language and opens the Persian one
     $stat_view = $stat_m[1] ?? 'stat_all_bot';
@@ -11420,39 +11717,59 @@ if (in_array($text, $textadmin) || $datain == "admin") {    if ($datain == "admi
     if ($stat_view === 'stat_all_bot') {
         $stat_text = stats_overall_text($stat_lang, $textbotlang);
     } else {
-        [$stat_from, $stat_to] = stats_period_range($stat_view);
-        $stat_tpl = ['hoursago_stat' => 'lastHour', 'today_stat' => 'today', 'yesterday_stat' => 'yesterday', 'month_current_stat' => 'thisMonth', 'month_old_stat' => 'lastMonth'][$stat_view];
+        [$stat_from, $stat_to] = stats_period_range($stat_view, $stat_lang);
+        $stat_tpl = [
+            'hoursago_stat' => 'lastHour',
+            'today_stat' => 'today',
+            'yesterday_stat' => 'yesterday',
+            'week_stat' => 'weekly',
+            'days30_stat' => 'last30',
+            'month_current_stat' => 'thisMonth',
+            'month_old_stat' => 'lastMonth',
+        ][$stat_view];
         $stat_text = stats_period_text($stat_lang, $stat_tpl, $stat_from, $stat_to, $textbotlang);
     }
     $stat_kb = stats_keyboard($stat_lang, $stat_view, $textbotlang);
     if (isset($stat_m[1])) {
+        if (!empty($callback_query_id)) {
+            telegram('answerCallbackQuery', ['callback_query_id' => $callback_query_id]);
+        }
         Editmessagetext($from_id, $message_id, $stat_text, $stat_kb, 'HTML');
     } else {
         sendmessage($from_id, $stat_text, $stat_kb, 'HTML');
     }
 } elseif (preg_match('/^view_stat_time(?::([a-z]{2}))?$/', (string) $datain, $stat_m)) {
     // the tab it was asked from, for the range at the end
-    savedata("clear", "stat_lang", in_array($stat_m[1] ?? '', panel_langs(), true) ? $stat_m[1] : 'fa');
-    sendmessage($from_id, sprintf($textbotlang['Admin']['getStats'], date('Y/m/d')), $backadmin, 'HTML');
+    $sl = in_array($stat_m[1] ?? '', panel_langs(), true) ? $stat_m[1] : 'fa';
+    savedata("clear", "stat_lang", $sl);
+    $exDate = ($sl === 'fa' && function_exists('jdate')) ? jdate('Y/m/d', time(), '', 'Asia/Tehran', 'en') : date('Y/m/d');
+    if (!empty($callback_query_id)) {
+        telegram('answerCallbackQuery', ['callback_query_id' => $callback_query_id]);
+    }
+    sendmessage($from_id, sprintf($textbotlang['Admin']['getStats'], $exDate), $backadmin, 'HTML');
     step("get_time_start", $from_id);
 } elseif ($user['step'] == "get_time_start") {
-    if (!isValidDate($text)) {
+    $startTs = stats_parse_date_input((string) $text, false);
+    if ($startTs === null) {
         sendmessage($from_id, $textbotlang['Admin']['stats']['invalidDate'], null, 'HTML');
         return;
     }
-    savedata("save", "start_time", $text);
+    savedata("save", "start_time", (string) $startTs);
     sendmessage($from_id, $textbotlang['Admin']['stats']['askDate'], $backadmin, 'HTML');
     step("get_time_end", $from_id);
 } elseif ($user['step'] == "get_time_end") {
-    if (!isValidDate($text)) {
+    $endTs = stats_parse_date_input((string) $text, true);
+    if ($endTs === null) {
         sendmessage($from_id, $textbotlang['Admin']['stats']['invalidDate'], null, 'HTML');
         return;
     }
     $userdata = json_decode($user['Processing_value'], true);
     $stat_lang = in_array($userdata['stat_lang'] ?? '', panel_langs(), true) ? $userdata['stat_lang'] : 'fa';
-    $stat_text = stats_period_text($stat_lang, 'selectedRange', strtotime($userdata['start_time'] . ' 00:00:00'), strtotime($text . ' 23:59:59'), $textbotlang);
+    $startRaw = (string) ($userdata['start_time'] ?? '');
+    $startTs = ctype_digit($startRaw) ? (int) $startRaw : (stats_parse_date_input($startRaw, false) ?? ($endTs - 86399));
+    $stat_text = stats_period_text($stat_lang, 'selectedRange', $startTs, $endTs, $textbotlang);
     step('home', $from_id);
-    sendmessage($from_id, $stat_text, $keyboardadmin, 'HTML');
+    sendmessage($from_id, $stat_text, stats_keyboard($stat_lang, 'selectedRange', $textbotlang), 'HTML');
 } elseif ($datain == "settingaffiliatesf") {
     sendmessage($from_id, $textbotlang['users']['selectoption'], $affiliates, 'HTML');
 } elseif ($text == $textbotlang['Admin']['btnKeyboard']['addPanel'] && $adminrulecheck['rule'] == "administrator") {
@@ -15291,8 +15608,46 @@ SMS Forward پرداخت رو با پیامک واقعی بانک تایید م�
         return;
     }
     update("setting", "miniapp_status", $miniapp_new_status);
+    if ($miniapp_new_status === 'onminiapp' && !empty($domainhosts)) {
+        if (!miniapp_has_logo($setting)) {
+            miniapp_sync_bot_avatar();
+        }
+        $menuLabel = 'Panel';
+        $rawBrand = trim((string) ($setting['miniapp_bot_name'] ?? ''));
+        if ($rawBrand !== '' && preg_match('/^[A-Za-z0-9]{2,10}/', $rawBrand, $bm)) {
+            $menuLabel = $bm[0];
+        }
+        telegram('setChatMenuButton', [
+            'menu_button' => json_encode([
+                'type' => 'web_app',
+                'text' => $menuLabel,
+                'web_app' => ['url' => "https://{$domainhosts}/app/"],
+            ], JSON_UNESCAPED_UNICODE),
+        ]);
+    } else {
+        telegram('setChatMenuButton', [
+            'menu_button' => json_encode(['type' => 'default']),
+        ]);
+    }
     $setting = select("setting", "*", null, null, "select");
     Editmessagetext($from_id, $message_id, miniapp_toggle_caption($setting, $textbotlang, $miniAppInstructionText), miniapp_toggle_keyboard($setting, $textbotlang));
+} elseif ($datain == "miniappHubTheme" && $adminrulecheck['rule'] == "administrator") {
+    Editmessagetext($from_id, $message_id, miniapp_theme_caption($setting, $textbotlang), miniapp_theme_keyboard($setting, $textbotlang));
+} elseif (preg_match('/^miniappSetTheme_(royal|gold|azure|wealth|crimson|ocean|noir)$/', (string) $datain, $mtm) && $adminrulecheck['rule'] == "administrator") {
+    $newTheme = $mtm[1];
+    if (function_exists('addFieldToTable')) {
+        addFieldToTable("setting", "miniapp_theme", "royal", "VARCHAR(24)");
+    }
+    update("setting", "miniapp_theme", $newTheme);
+    $setting = select("setting", "*", null, null, "select", ['cache' => false]);
+    $themesMap = miniapp_themes_catalog($textbotlang);
+    $savedAlert = sprintf($textbotlang['keyboard']['miniAppThemeSaved'] ?? '🎨 تم مینی‌اپ تغییر کرد: %s', $themesMap[$newTheme] ?? $newTheme);
+    telegram('answerCallbackQuery', [
+        'callback_query_id' => $callback_query_id,
+        'text' => $savedAlert,
+        'show_alert' => false,
+    ]);
+    Editmessagetext($from_id, $message_id, miniapp_theme_caption($setting, $textbotlang), miniapp_theme_keyboard($setting, $textbotlang));
 } elseif ($datain == "miniappHubBranding" && $adminrulecheck['rule'] == "administrator") {
     Editmessagetext($from_id, $message_id, miniapp_branding_caption($setting, $textbotlang), miniapp_branding_keyboard($setting, $textbotlang));
 } elseif ($datain == "miniappHubBack" && $adminrulecheck['rule'] == "administrator") {
@@ -15300,6 +15655,15 @@ SMS Forward پرداخت رو با پیامک واقعی بانک تایید م�
 } elseif ($datain == "miniappSetLogo" && $adminrulecheck['rule'] == "administrator") {
     sendmessage($from_id, $textbotlang['keyboard']['miniAppAskLogo'], $backadmin, 'HTML');
     step("miniapp_setlogo", $from_id);
+} elseif ($datain == "miniappUseBotAvatar" && $adminrulecheck['rule'] == "administrator") {
+    $syncOk = miniapp_sync_bot_avatar();
+    $setting = select("setting", "*", null, null, "select", ['cache' => false]);
+    telegram('answerCallbackQuery', [
+        'callback_query_id' => $callback_query_id,
+        'text' => $syncOk ? ($textbotlang['keyboard']['miniAppLogoSaved'] ?? '🖼 لوگو ذخیره شد') : ($textbotlang['keyboard']['miniAppLogoFailed'] ?? '❌ خطا در دریافت عکس پروفایل ربات'),
+        'show_alert' => !$syncOk,
+    ]);
+    Editmessagetext($from_id, $message_id, miniapp_branding_caption($setting, $textbotlang), miniapp_branding_keyboard($setting, $textbotlang));
 } elseif ($datain == "miniappSetName" && $adminrulecheck['rule'] == "administrator") {
     sendmessage($from_id, $textbotlang['keyboard']['miniAppAskName'], $backadmin, 'HTML');
     step("miniapp_setname", $from_id);
@@ -17763,6 +18127,9 @@ SMS Forward پرداخت رو با پیامک واقعی بانک تایید م�
     update("user", "expire", null, "id", $id_user);
     $stmt = $pdo->prepare("DELETE FROM Requestagent WHERE id = :mp7");
     $stmt->execute([':mp7' => $id_user]);
+    if (function_exists('rrule_on_agent_deactivated')) {
+        rrule_on_agent_deactivated((string) $id_user);
+    }
     step('home', $from_id);
     um_info_kb_edit($from_id, $message_id, $id_user, 'agent', $textbotlang);
 } elseif (preg_match('/addagent_(\w+)/', $datain, $dataget)) {
@@ -17785,6 +18152,9 @@ SMS Forward پرداخت رو با پیامک واقعی بانک تایید م�
     sendmessage($from_id, $textbotlang['Admin']['agent']['userAgented'], $keyboardadmin, 'HTML');
     update("user", "expire", null, "id", $user['Processing_value']);
     update("user", "agent", $text, "id", $user['Processing_value']);
+    if (function_exists('rrule_on_agent_activated')) {
+        rrule_on_agent_activated((string) $user['Processing_value'], (string) $text, true);
+    }
     step('home', $from_id);
 } elseif (preg_match('/Percentlow_(\w+)/', $datain, $dataget)) {
     $id_user = $dataget[1];
@@ -18623,9 +18993,15 @@ if ($datain == "settimecornremove" && $adminrulecheck['rule'] == "administrator"
 } elseif (preg_match('/rejectrequesta_(\w+)/', $datain, $datagetr)) {
     $id_user = $datagetr[1];
     $request_agent = select("Requestagent", "*", "id", $id_user, "select");
-    update("Requestagent", "status", "reject", "id", $id_user);
-    $userinfo = select("user", "*", "id", $id_user, "select");
-    wallet_credit($id_user, $setting['agentreqprice']);
+    if (!$request_agent) {
+        telegram('answerCallbackQuery', array(
+            'callback_query_id' => $callback_query_id,
+            'text' => $textbotlang['keyboard']['requestNotFound'],
+            'show_alert' => true,
+            'cache_time' => 5,
+        ));
+        return;
+    }
     if ($request_agent['status'] == "reject" || $request_agent['status'] == "accept") {
         telegram('answerCallbackQuery', array(
             'callback_query_id' => $callback_query_id,
@@ -18634,6 +19010,16 @@ if ($datain == "settimecornremove" && $adminrulecheck['rule'] == "administrator"
             'cache_time' => 5,
         ));
         return;
+    }
+    update("Requestagent", "status", "reject", "id", $id_user);
+    $userinfo = select("user", "*", "id", $id_user, "select");
+    if (!array_key_exists('fee_paid', $request_agent) || $request_agent['fee_paid'] === null) {
+        $rrRefund = (float) ($setting['agentreqprice'] ?? 0);
+    } else {
+        $rrRefund = (float) $request_agent['fee_paid'];
+    }
+    if ($rrRefund > 0) {
+        wallet_credit($id_user, $rrRefund);
     }
     $keyboardreject = json_encode([
         'inline_keyboard' => [
@@ -18645,8 +19031,9 @@ if ($datain == "settimecornremove" && $adminrulecheck['rule'] == "administrator"
     sendmessage($id_user, payer_texts($id_user)['users']['agent']['requestRejected'], null, 'HTML');
     $textrequestagent = sprintf($textbotlang['Admin']['agent']['requestNotice'], $id_user, $request_agent['username'], $request_agent['Description']);
     Editmessagetext($from_id, $message_id, $textrequestagent, $keyboardreject);
-} elseif (preg_match('/addagentrequest_(\w+)/', $datain, $datagetr)) {
-    $id_user = $datagetr[1];
+} elseif (preg_match('/^addagentrequest_(force_)?(\w+)/', $datain, $datagetr)) {
+    $rrForceApprove = ($datagetr[1] === 'force_');
+    $id_user = $datagetr[2];
     $request_agent = select("Requestagent", "*", "id", $id_user, "select");
     if (!$request_agent) {
         telegram('answerCallbackQuery', array(
@@ -18666,7 +19053,37 @@ if ($datain == "settimecornremove" && $adminrulecheck['rule'] == "administrator"
         ));
         return;
     }
-    $defaultAgentType = 'n';
+    $defaultAgentType = in_array($request_agent['type'] ?? '', ['n', 'n2'], true) ? $request_agent['type'] : 'n';
+    if (!$rrForceApprove && function_exists('rrule_get_tier')) {
+        $rrCfg = rrule_get_tier($defaultAgentType);
+        if (($rrCfg['activation_mode'] ?? 'credit') === 'credit' && (int) ($rrCfg['min_activation_balance'] ?? 0) > 0) {
+            $rrUser = select("user", "*", "id", $id_user, "select", ['cache' => false]);
+            $rrBal = is_array($rrUser) ? (float) ($rrUser['Balance'] ?? 0) : 0.0;
+            if ($rrBal < (int) $rrCfg['min_activation_balance']) {
+                $rrWarnMsg = strtr(
+                    (string) ($textbotlang['Admin']['ResellerRules']['approveInsufficientWarn'] ?? "⚠️ <b>هشدار کمبود اعتبار</b>\nموجودی فعلی کاربر ({balance}) کمتر از حداقل اعتبار مورد نیاز ({required}) است.\nآیا با این حال تایید شود؟"),
+                    [
+                        '{balance}' => rrule_format_money($rrBal, 'fa'),
+                        '{required}' => rrule_format_money($rrCfg['min_activation_balance'], 'fa'),
+                    ]
+                );
+                $rrWarnKb = json_encode([
+                    'inline_keyboard' => [
+                        [['text' => (string) ($textbotlang['Admin']['ResellerRules']['forceApproveBtn'] ?? '✅ تایید اجباری با وجود کمبود اعتبار'), 'callback_data' => 'addagentrequest_force_' . $id_user]],
+                        [['text' => $textbotlang['users']['agent']['rejectrequest'], 'callback_data' => 'rejectrequesta_' . $id_user]],
+                    ]
+                ], JSON_UNESCAPED_UNICODE);
+                sendmessage($from_id, $rrWarnMsg, $rrWarnKb, 'HTML');
+                telegram('answerCallbackQuery', array(
+                    'callback_query_id' => $callback_query_id,
+                    'text' => (string) ($textbotlang['Admin']['ResellerRules']['approveInsufficientAlert'] ?? 'موجودی کاربر کمتر از حداقل اعتبار است!'),
+                    'show_alert' => true,
+                    'cache_time' => 5,
+                ));
+                return;
+            }
+        }
+    }
     $agentTypeLabels = [
         'n' => $textbotlang['keyboard']['normalAgent'],
         'n2' => $textbotlang['keyboard']['advancedAgent'],
@@ -18675,6 +19092,9 @@ if ($datain == "settimecornremove" && $adminrulecheck['rule'] == "administrator"
     update("Requestagent", "type", $defaultAgentType, "id", $id_user);
     update("user", "agent", $defaultAgentType, "id", $id_user);
     update("user", "expire", null, "id", $id_user);
+    if (function_exists('rrule_on_agent_activated')) {
+        rrule_on_agent_activated((string) $id_user, $defaultAgentType, true);
+    }
     bottext_extras_key_hint('users.agent.requestApproved');
     sendmessage($id_user, payer_texts($id_user)['users']['agent']['requestApproved'], null, 'HTML');
     sendmessage($from_id, $textbotlang['Admin']['agent']['userAgented'], $keyboardadmin, 'HTML');
@@ -18722,6 +19142,9 @@ if ($datain == "settimecornremove" && $adminrulecheck['rule'] == "administrator"
     }
     update("user", "agent", $selectedType, "id", $id_user);
     update("Requestagent", "type", $selectedType, "id", $id_user);
+    if (function_exists('rrule_on_agent_activated')) {
+        rrule_on_agent_activated((string) $id_user, (string) $selectedType, false);
+    }
     $request_agent = select("Requestagent", "*", "id", $id_user, "select");
     if ($request_agent) {
         $agentTypeButtons = [];
@@ -18804,8 +19227,8 @@ if ($datain == "settimecornremove" && $adminrulecheck['rule'] == "administrator"
         ]
     ]);
     sendmessage($from_id, $textoptimize, $Response, 'HTML');
-} elseif ($datain == "optimizebot") {
-    $stmt = $pdo->prepare("SELECT * FROM invoice WHERE Status = 'unpaid' AND name_product != :mp8");
+} elseif ($datain == "optimizebot" && $adminrulecheck['rule'] == "administrator") {
+    $stmt = $pdo->prepare("SELECT * FROM invoice WHERE LOWER(COALESCE(Status, '')) IN ('unpaid', 'unpiad') AND name_product != :mp8");
     $stmt->execute([':mp8' => $textbotlang['common']['labels']['testServiceName']]);
     $countunpiadorder = $stmt->rowCount();
     $stmt = $pdo->prepare("SELECT * FROM invoice WHERE Status = 'disabled' AND name_product != :mp9");
@@ -18818,7 +19241,7 @@ if ($datain == "settimecornremove" && $adminrulecheck['rule'] == "administrator"
     $stmt->execute([':mp10' => $textbotlang['common']['labels']['testServiceName']]);
     $countdisableordtester = $stmt->rowCount();
     #remove data
-    $stmt = $pdo->prepare("DELETE FROM invoice WHERE Status = 'unpaid' AND name_product != :mp11");
+    $stmt = $pdo->prepare("DELETE FROM invoice WHERE LOWER(COALESCE(Status, '')) IN ('unpaid', 'unpiad') AND name_product != :mp11");
     $stmt->execute([':mp11' => $textbotlang['common']['labels']['testServiceName']]);
     $stmt = $pdo->prepare("DELETE FROM invoice WHERE Status = 'disabled' AND name_product != :mp12");
     $stmt->execute([':mp12' => $textbotlang['common']['labels']['testServiceName']]);
