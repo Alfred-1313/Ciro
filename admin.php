@@ -15478,15 +15478,64 @@ SMS Forward پرداخت رو با پیامک واقعی بانک تایید م�
     // administrator check: this restarts the live bot.
     $bu_lang = $user['lang'] ?? 'fa';
     sendmessage($from_id, bot_update_caption($bu_lang, $textbotlang), bot_update_keyboard($bu_lang, $textbotlang), 'HTML');
-} elseif (preg_match('/^botupdatego(?::(latest|pr))?$/', (string) $datain, $bu_go_m) && $adminrulecheck['rule'] == "administrator") {
-    // deliberately two taps: this restarts the live bot, so the first tap only
-    // opens the screen that says what will happen.
+} elseif (preg_match('/^botupdatech:(latest|pr-release|pr)(?::(refresh|[0-9]+))?$/', (string) $datain, $bu_ch_m) && $adminrulecheck['rule'] == "administrator") {
+    $bu_lang = $user['lang'] ?? 'fa';
+    if (bot_update_busy()) {
+        Editmessagetext($from_id, $message_id, bot_update_caption($bu_lang, $textbotlang), bot_update_keyboard($bu_lang, $textbotlang), 'HTML');
+    } else {
+        $bu_ch = bot_update_normalize_channel($bu_ch_m[1]);
+        $bu_arg = (string) ($bu_ch_m[2] ?? '');
+        $bu_refresh = ($bu_arg === 'refresh');
+        $bu_page = ctype_digit($bu_arg) ? max(1, (int) $bu_arg) : 1;
+        Editmessagetext(
+            $from_id,
+            $message_id,
+            bot_update_channel_caption($bu_ch, $bu_lang, $textbotlang, $bu_refresh, $bu_page),
+            bot_update_channel_keyboard($bu_ch, $bu_lang, $textbotlang, false, $bu_page),
+            'HTML'
+        );
+    }
+} elseif (preg_match('/^botupdatepick:(latest|pr-release|pr):([0-9]+\.[0-9]+\.[0-9]+(?:-pr\.[0-9]+)?)$/', (string) $datain, $bu_pk_m) && $adminrulecheck['rule'] == "administrator") {
+    $bu_lang = $user['lang'] ?? 'fa';
+    if (bot_update_busy()) {
+        Editmessagetext($from_id, $message_id, bot_update_caption($bu_lang, $textbotlang), bot_update_keyboard($bu_lang, $textbotlang), 'HTML');
+    } else {
+        $bu_ch = bot_update_normalize_channel($bu_pk_m[1]);
+        $bu_tag = $bu_pk_m[2];
+        $bu_rel = bot_update_find_release($bu_ch, $bu_tag);
+        if ($bu_rel === null) {
+            telegram('answerCallbackQuery', [
+                'callback_query_id' => $callback_query_id,
+                'text' => bot_update_text($textbotlang, 'versionNotFoundAlert', 'این نسخه در لیست فعلی موجود نیست.'),
+                'show_alert' => true,
+            ]);
+            Editmessagetext(
+                $from_id,
+                $message_id,
+                bot_update_channel_caption($bu_ch, $bu_lang, $textbotlang, false, 1),
+                bot_update_channel_keyboard($bu_ch, $bu_lang, $textbotlang, false, 1),
+                'HTML'
+            );
+        } else {
+            Editmessagetext(
+                $from_id,
+                $message_id,
+                bot_update_confirm_caption($bu_ch, $bu_rel, $bu_lang, $textbotlang),
+                bot_update_confirm_keyboard($bu_ch, $bu_tag, $textbotlang),
+                'HTML'
+            );
+        }
+    }
+} elseif (preg_match('/^botupdatego(?::(latest|pr-release|pr)(?::([0-9]+\.[0-9]+\.[0-9]+(?:-pr\.[0-9]+)?))?)?$/', (string) $datain, $bu_go_m) && $adminrulecheck['rule'] == "administrator") {
+    // deliberately two taps: this restarts the live bot, so the admin first
+    // picks channel -> version -> confirm before anything runs.
     // No keyboard from here on: the work is under way, the root watcher owns
     // this message until it finishes, and a button tapped mid-update could only
     // ask for something that must not happen twice.
     $bu_lang = $user['lang'] ?? 'fa';
-    $bu_ch = $bu_go_m[1] ?? 'latest';
-    Editmessagetext($from_id, $message_id, bot_update_request_write($from_id, $message_id, $bu_lang, $textbotlang, $bu_ch), null, 'HTML');
+    $bu_ch = isset($bu_go_m[1]) && $bu_go_m[1] !== '' ? bot_update_normalize_channel($bu_go_m[1]) : 'latest';
+    $bu_ver = (string) ($bu_go_m[2] ?? '');
+    Editmessagetext($from_id, $message_id, bot_update_request_write($from_id, $message_id, $bu_lang, $textbotlang, $bu_ch, $bu_ver), null, 'HTML');
 } elseif ($datain == "botupdatestatus" && $adminrulecheck['rule'] == "administrator") {
     $bu_lang = $user['lang'] ?? 'fa';
     Editmessagetext($from_id, $message_id, bot_update_caption($bu_lang, $textbotlang), bot_update_keyboard($bu_lang, $textbotlang), 'HTML');
