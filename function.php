@@ -5007,22 +5007,40 @@ if (!function_exists('bot_update_request_path')) {
     // Strict channel allowlist shared with install.sh's selfupdate-watch.
     function bot_update_normalize_channel($channel)
     {
-        return strtolower(trim((string) $channel)) === 'pr' ? 'pr' : 'latest';
+        $v = strtolower(trim((string) $channel));
+        return in_array($v, ['pr', 'pr-release', 'prerelease', 'pre-release'], true) ? 'pr-release' : 'latest';
+    }
+    // Strict release tag validator: X.Y.Z for latest, X.Y.Z-pr.N for pr-release.
+    function bot_update_valid_tag($tag, $channel = null)
+    {
+        $t = trim((string) $tag);
+        if ($t === '' || strlen($t) > 24) {
+            return false;
+        }
+        if ($channel !== null) {
+            $ch = bot_update_normalize_channel($channel);
+            if ($ch === 'pr-release') {
+                return preg_match('/^[0-9]+\.[0-9]+\.[0-9]+-pr\.[0-9]+$/', $t) === 1;
+            }
+            return preg_match('/^[0-9]+\.[0-9]+\.[0-9]+$/', $t) === 1;
+        }
+        return preg_match('/^[0-9]+\.[0-9]+\.[0-9]+(?:-pr\.[0-9]+)?$/', $t) === 1;
     }
     // Which channel the currently installed version belongs to.
     function bot_update_installed_channel()
     {
         $ver = trim((string) @file_get_contents(__DIR__ . '/version'));
-        return ($ver !== '' && stripos($ver, '-pr.') !== false) ? 'pr' : 'latest';
+        return ($ver !== '' && stripos($ver, '-pr.') !== false) ? 'pr-release' : 'latest';
     }
     // Fetch a remote version file from a fixed allowlisted branch ("master" or "pr"),
     // cached ten minutes with a 1-minute retry on failure.
     function bot_update_remote_version($channel = 'latest')
     {
         $ch = bot_update_normalize_channel($channel);
-        $branch = $ch === 'pr' ? 'pr' : 'master';
+        $isPr = ($ch === 'pr-release');
+        $branch = $isPr ? 'pr' : 'master';
         $dir = __DIR__ . '/storage';
-        $cache = $dir . ($ch === 'pr' ? '/update_pr.json' : '/update_latest.json');
+        $cache = $dir . ($isPr ? '/update_pr.json' : '/update_latest.json');
         $c = json_decode((string) @file_get_contents($cache), true);
         $c = is_array($c) ? $c : [];
         if (time() - (int) ($c['at'] ?? 0) < 600) {
@@ -5038,7 +5056,7 @@ if (!function_exists('bot_update_request_path')) {
         if (!is_dir($dir)) {
             @mkdir($dir, 0775, true);
         }
-        if ($code === 404 && $ch === 'pr') {
+        if ($code === 404 && $isPr) {
             @file_put_contents($cache, json_encode(['v' => null, 'at' => time()]), LOCK_EX);
             return null;
         }
@@ -5055,7 +5073,123 @@ if (!function_exists('bot_update_request_path')) {
     }
     function bot_update_pr_version()
     {
-        return bot_update_remote_version('pr');
+        return bot_update_remote_version('pr-release');
+    }
+    // Fetch published GitHub Releases (non-draft) for channel version pickers,
+    // cached ten minutes with a 1-minute retry on failure.
+    function bot_update_releases($forceRefresh = false)
+    {
+        $dir = __DIR__ . '/storage';
+        $cache = $dir . '/update_releases.json';
+        $c = json_decode((string) @file_get_contents($cache), true);
+        $c = is_array($c) ? $c : [];
+        if (!$forceRefresh && isset($c['items']) && is_array($c['items']) && (time() - (int) ($c['at'] ?? 0) < 600)) {
+            return $c['items'];
+        }
+        $curl = curl_init('https://api.github.com/repos/Alfred-1313/Ciro/releases?per_page=30');
+        curl_setopt_array($curl, [
+            CURLOPT_RETURNTRANSFER => true,
+            CURLOPT_TIMEOUT => 5,
+            CURLOPT_CONNECTTIMEOUT => 3,
+            CURLOPT_FOLLOWLOCATION => true,
+            CURLOPT_HTTPHEADER => [
+                'User-Agent: Ciro-Bot',
+                'Accept: application/vnd.github+json',
+            ],
+        ]);
+        $body = curl_exec($curl);
+        $code = (int) curl_getinfo($curl, CURLINFO_HTTP_CODE);
+        curl_close($curl);
+        $parsed = $code === 200 ? json_decode((string) $body, true) : null;
+        $ok = ($code === 200 && is_array($parsed));
+        if (!is_dir($dir)) {
+            @mkdir($dir, 0775, true);
+        }
+        if ($ok) {
+            $items = [];
+            foreach ($parsed as $rel) {
+                if (!is_array($rel) || !empty($rel['draft'])) {
+                    continue;
+                }
+                $tag = trim((string) ($rel['tag_name'] ?? ''));
+                $ch = !empty($rel['prerelease']) ? 'pr-release' : 'latest';
+                if (!bot_update_valid_tag($tag, $ch)) {
+                    continue;
+                }
+                $pubRaw = (string) ($rel['published_at'] ?? ($rel['created_at'] ?? ''));
+                $pubTs = $pubRaw !== '' ? (int) strtotime($pubRaw) : 0;
+                $items[] = [
+                    'tag' => $tag,
+                    'channel' => $ch,
+                    'name' => trim((string) ($rel['name'] ?? $tag)),
+                    'published_at' => $pubTs > 0 ? $pubTs : 0,
+                ];
+            }
+            @file_put_contents($cache, json_encode(['at' => time(), 'items' => $items], JSON_UNESCAPED_UNICODE), LOCK_EX);
+            return $items;
+        }
+        $prev = (isset($c['items']) && is_array($c['items'])) ? $c['items'] : null;
+        @file_put_contents($cache, json_encode([
+            'at' => time() - 540,
+            'items' => $prev,
+        ], JSON_UNESCAPED_UNICODE), LOCK_EX);
+        return $prev;
+    }
+    // Versions available in a given channel ('latest' or 'pr-release'), newest first.
+    // Falls back to the raw branch version file if GitHub's Releases API is unreachable.
+    function bot_update_channel_versions($channel, $forceRefresh = false)
+    {
+        $ch = bot_update_normalize_channel($channel);
+        $all = bot_update_releases($forceRefresh);
+        if (is_array($all)) {
+            $out = [];
+            foreach ($all as $rel) {
+                if (is_array($rel) && ($rel['channel'] ?? '') === $ch && bot_update_valid_tag($rel['tag'] ?? '', $ch)) {
+                    $out[] = $rel;
+                }
+            }
+            return $out;
+        }
+        $fallback = bot_update_remote_version($ch);
+        if ($fallback !== null && bot_update_valid_tag($fallback, $ch)) {
+            return [[
+                'tag' => $fallback,
+                'channel' => $ch,
+                'name' => 'Ciro ' . $fallback,
+                'published_at' => 0,
+            ]];
+        }
+        return [];
+    }
+    function bot_update_find_release($channel, $tag)
+    {
+        $ch = bot_update_normalize_channel($channel);
+        $tag = trim((string) $tag);
+        if (!bot_update_valid_tag($tag, $ch)) {
+            return null;
+        }
+        foreach (bot_update_channel_versions($ch, false) as $rel) {
+            if ((string) ($rel['tag'] ?? '') === $tag) {
+                return $rel;
+            }
+        }
+        foreach (bot_update_channel_versions($ch, true) as $rel) {
+            if ((string) ($rel['tag'] ?? '') === $tag) {
+                return $rel;
+            }
+        }
+        return null;
+    }
+    function bot_update_short_date($ts, $lang = 'fa')
+    {
+        $ts = (int) $ts;
+        if ($ts <= 0) {
+            return '';
+        }
+        if ($lang === 'fa' && function_exists('jdate')) {
+            return (string) jdate('Y/m/d', $ts, '', 'Asia/Tehran', 'en');
+        }
+        return date('Y-m-d', $ts);
     }
     // true: this is on the latest stable version; false: a newer latest exists; null: unknown
     function bot_update_is_latest()
@@ -5065,7 +5199,7 @@ if (!function_exists('bot_update_request_path')) {
         if ($ver === '' || $latest === null) {
             return null;
         }
-        if (bot_update_installed_channel() === 'pr') {
+        if (bot_update_installed_channel() === 'pr-release') {
             return false;
         }
         return version_compare($ver, $latest, '>=');
@@ -5074,23 +5208,24 @@ if (!function_exists('bot_update_request_path')) {
     {
         $ver = trim((string) @file_get_contents(__DIR__ . '/version'));
         $curCh = bot_update_installed_channel();
-        $latestVer = bot_update_latest_version();
-        $prVer = bot_update_pr_version();
-        $hasPr = $prVer !== null && $prVer !== '' && $prVer !== $latestVer;
+        $latestList = bot_update_channel_versions('latest');
+        $prList = bot_update_channel_versions('pr-release');
+        $latestVer = !empty($latestList) ? (string) $latestList[0]['tag'] : bot_update_latest_version();
+        $prVer = !empty($prList) ? (string) $prList[0]['tag'] : bot_update_pr_version();
         $st = bot_update_status();
         $state = (string) ($st['state'] ?? '');
-        $chBadge = $curCh === 'pr'
-            ? bot_update_text($textbotlang, 'channelBadgePr', 'PR Release (آزمایشی)')
-            : bot_update_text($textbotlang, 'channelBadgeLatest', 'Latest (پایدار)');
+        $chBadge = $curCh === 'pr-release'
+            ? bot_update_text($textbotlang, 'channelBadgePr', 'pr-release (آزمایشی)')
+            : bot_update_text($textbotlang, 'channelBadgeLatest', 'latest (پایدار)');
         $out = bot_update_title_quote(bot_update_text($textbotlang, 'title', '🔄 آپدیت ربات')) . "\n\n";
         $out .= bot_update_text($textbotlang, 'currentVersion', 'نسخه فعلی') . ": <b>"
             . htmlspecialchars($ver === '' ? '—' : $ver, ENT_QUOTES) . "</b> (" . htmlspecialchars($chBadge, ENT_QUOTES) . ")\n";
-        if ($latestVer !== null) {
-            $out .= "🟢 " . bot_update_text($textbotlang, 'channelLatestLabel', 'نسخه پایدار (Latest)') . ": <b>"
+        if ($latestVer !== null && $latestVer !== '') {
+            $out .= "🟢 " . bot_update_text($textbotlang, 'channelLatestLabel', 'کانال پایدار (latest)') . ": <b>"
                 . htmlspecialchars($latestVer, ENT_QUOTES) . "</b>\n";
         }
-        if ($hasPr) {
-            $out .= "🧪 " . bot_update_text($textbotlang, 'channelPrLabel', 'نسخه آزمایشی (PR Release)') . ": <b>"
+        if ($prVer !== null && $prVer !== '' && $prVer !== $latestVer) {
+            $out .= "🧪 " . bot_update_text($textbotlang, 'channelPrLabel', 'کانال آزمایشی (pr-release)') . ": <b>"
                 . htmlspecialchars($prVer, ENT_QUOTES) . "</b>\n";
         }
         // one moment in time, written in the reader's own calendar
@@ -5099,29 +5234,27 @@ if (!function_exists('bot_update_request_path')) {
                 . bot_update_when($st['at'], $lang) . "</b>\n";
         }
         $isLatest = bot_update_is_latest();
-        if ($curCh === 'pr') {
-            $out .= "\n🧪 <b>" . bot_update_text($textbotlang, 'onPrTitle', 'روی کانال آزمایشی (PR Release) هستی') . "</b>\n"
-                . bot_update_text($textbotlang, 'onPrText', 'هر زمان خواستی می‌توانی با یک دکمه به نسخه پایدار (Latest) برگردی یا آخرین اصلاحات PR را نصب کنی.')
+        if ($curCh === 'pr-release') {
+            $out .= "\n🧪 <b>" . bot_update_text($textbotlang, 'onPrTitle', 'روی کانال آزمایشی (pr-release) هستی') . "</b>\n"
+                . bot_update_text($textbotlang, 'onPrText', 'برای مشاهدهٔ نسخه‌ها و تغییر یا آپدیت نسخه، کانال مورد نظرت را از پایین انتخاب کن.')
                 . "\n\n";
         } elseif ($isLatest === true) {
             $notes = is_file(__DIR__ . '/whatsnew.php') ? require __DIR__ . '/whatsnew.php' : [];
             $notes = is_array($notes) && $notes ? array_values($notes) : [];
             $lastDate = $notes ? (string) (end($notes)['date'] ?? '') : '';
             $out .= "\n✅ <b>" . bot_update_text($textbotlang, 'latestTitle', 'آخرین نسخه پایدار را داری') . "</b>\n"
-                . ($hasPr
-                    ? bot_update_text($textbotlang, 'latestWithPrText', 'ربات روی جدیدترین نسخه پایدار (Latest) است. اگر می‌خواهی نسخه آزمایشی PR را تست کنی، از دکمه پایین انتخابش کن.')
-                    : bot_update_text($textbotlang, 'latestText', 'ربات روی جدیدترین نسخهٔ موجود است و فعلاً چیزی برای آپدیت وجود ندارد.'))
+                . bot_update_text($textbotlang, 'chooseChannelPrompt', 'برای دیدن نسخه‌های موجود و آپدیت، کانال مورد نظرت (latest یا pr-release) را انتخاب کن:')
                 . ($lastDate !== '' ? "\n" . bot_update_text($textbotlang, 'latestDate', 'تاریخ آخرین تغییرات') . ": <b>" . htmlspecialchars($lastDate, ENT_QUOTES) . "</b>" : '')
                 . "\n\n";
         } else {
-            if ($isLatest === false && $latestVer !== null) {
+            if ($isLatest === false && $latestVer !== null && $latestVer !== '') {
                 $out .= "🆕 <b>" . bot_update_text($textbotlang, 'newerTitle', 'نسخهٔ جدید آماده است') . ": "
                     . htmlspecialchars((string) $latestVer, ENT_QUOTES) . "</b>\n";
             }
             $out .= "\n" . bot_update_text(
                 $textbotlang,
                 'intro',
-                'کانال مورد نظرت (Latest پایدار یا PR آزمایشی) را انتخاب کن تا ربات خودش را از گیت‌هاب آپدیت کند. دیگر لازم نیست به سرور وصل شوی.'
+                'ابتدا کانال مورد نظرت (latest یا pr-release) را انتخاب کن تا لیست نسخه‌های همان کانال را ببینی و دقیقاً به نسخهٔ دلخواهت آپدیت کنی.'
             ) . "\n\n";
         }
         $out .= "<blockquote>" . bot_update_text(
@@ -5140,41 +5273,27 @@ if (!function_exists('bot_update_request_path')) {
     {
         $rows = [];
         if (!bot_update_busy()) {
-            $ver = trim((string) @file_get_contents(__DIR__ . '/version'));
             $curCh = bot_update_installed_channel();
-            $latestVer = bot_update_latest_version();
-            $prVer = bot_update_pr_version();
-            $hasPr = $prVer !== null && $prVer !== '' && $prVer !== $latestVer;
-            $onLatest = ($curCh === 'latest' && bot_update_is_latest() === true);
-            $latestTag = $latestVer !== null ? " ({$latestVer})" : '';
-            if ($curCh === 'pr') {
-                $latestBtn = bot_update_text($textbotlang, 'switchLatestBtn', '🟢 برگشت به نسخه پایدار Latest') . $latestTag;
-            } elseif ($onLatest) {
-                $latestBtn = bot_update_text($textbotlang, 'reinstallLatestBtn', '🔁 نصب دوباره Latest') . $latestTag;
-            } else {
-                $latestBtn = bot_update_text($textbotlang, 'startLatestBtn', '🚀 آپدیت به Latest') . $latestTag;
-            }
+            $latestList = bot_update_channel_versions('latest');
+            $prList = bot_update_channel_versions('pr-release');
+            $latestCount = count($latestList);
+            $prCount = count($prList);
+            $latestBtn = bot_update_text($textbotlang, 'channelLatestBtn', '🟢 کانال latest (پایدار)')
+                . ($latestCount > 0 ? " · {$latestCount}" : '');
+            $prBtn = bot_update_text($textbotlang, 'channelPrBtn', '🧪 کانال pr-release (آزمایشی)')
+                . ($prCount > 0 ? " · {$prCount}" : '');
             $rows[] = [[
                 'text' => $latestBtn,
-                'callback_data' => 'botupdatego:latest',
-                'style' => $onLatest ? 'success' : 'primary',
+                'callback_data' => 'botupdatech:latest',
+                'style' => $curCh === 'latest' ? 'success' : 'primary',
             ]];
-            if ($hasPr) {
-                $onSamePr = ($curCh === 'pr' && $ver === $prVer);
-                $prBtn = ($onSamePr
-                    ? bot_update_text($textbotlang, 'reinstallPrBtn', '🔁 نصب دوباره PR Release')
-                    : bot_update_text($textbotlang, 'startPrBtn', '🧪 نصب / آپدیت به PR Release'))
-                    . " ({$prVer})";
-                $rows[] = [[
-                    'text' => $prBtn,
-                    'callback_data' => 'botupdatego:pr',
-                    'style' => $onSamePr ? 'success' : 'primary',
-                ]];
-            }
+            $rows[] = [[
+                'text' => $prBtn,
+                'callback_data' => 'botupdatech:pr-release',
+                'style' => $curCh === 'pr-release' ? 'success' : 'primary',
+            ]];
         }
         // Red, because it throws away the version that is running right now.
-        // On its own: which snapshot it would restore is named on the screen it
-        // opens, where every one of them is listed with its date anyway.
         if (!empty(bot_update_backups())) {
             $rows[] = [[
                 'text' => bot_update_text($textbotlang, 'rollbackBtn', '♻️ بازگشت به نسخه قبلی'),
@@ -5182,23 +5301,165 @@ if (!function_exists('bot_update_request_path')) {
                 'style' => 'danger',
             ]];
         }
-        // no status button: the message redraws itself while the work runs, so
-        // there is nothing left for the admin to go and ask about
-        return json_encode(['inline_keyboard' => $rows]);
+        return json_encode(['inline_keyboard' => $rows], JSON_UNESCAPED_UNICODE);
+    }
+    function bot_update_channel_caption($channel, $lang = 'fa', $textbotlang = null, $forceRefresh = false, $page = 1)
+    {
+        $ch = bot_update_normalize_channel($channel);
+        $ver = trim((string) @file_get_contents(__DIR__ . '/version'));
+        $list = bot_update_channel_versions($ch, $forceRefresh);
+        $title = $ch === 'pr-release'
+            ? bot_update_text($textbotlang, 'channelPrTitle', '🧪 کانال pr-release (نسخه‌های آزمایشی)')
+            : bot_update_text($textbotlang, 'channelLatestTitle', '🟢 کانال latest (نسخه‌های پایدار)');
+        $out = bot_update_title_quote($title) . "\n\n";
+        $out .= bot_update_text($textbotlang, 'currentVersion', 'نسخه فعلی') . ": <b>"
+            . htmlspecialchars($ver === '' ? '—' : $ver, ENT_QUOTES) . "</b>\n";
+        if (empty($list)) {
+            $out .= "\n" . bot_update_text(
+                $textbotlang,
+                'channelEmpty',
+                '❌ در حال حاضر هیچ نسخه‌ای در این کانال منتشر نشده است.'
+            );
+            return $out;
+        }
+        $total = count($list);
+        $perPage = 8;
+        $totalPages = max(1, (int) ceil($total / $perPage));
+        $page = max(1, min($totalPages, (int) $page));
+        $out .= bot_update_text($textbotlang, 'versionsCount', 'تعداد نسخه‌های موجود') . ": <b>{$total}</b>";
+        if ($totalPages > 1) {
+            $out .= " (صفحه <b>{$page}</b> از <b>{$totalPages}</b>)";
+        }
+        $out .= "\n\n" . bot_update_text(
+            $textbotlang,
+            'pickVersionPrompt',
+            'نسخهٔ مورد نظرت را از لیست زیر انتخاب کن تا دقیقاً همان نسخه روی ربات نصب شود:'
+        );
+        return $out;
+    }
+    function bot_update_channel_keyboard($channel, $lang = 'fa', $textbotlang = null, $forceRefresh = false, $page = 1)
+    {
+        $ch = bot_update_normalize_channel($channel);
+        $ver = trim((string) @file_get_contents(__DIR__ . '/version'));
+        $list = bot_update_channel_versions($ch, $forceRefresh);
+        $rows = [];
+        $perPage = 8;
+        $total = count($list);
+        $totalPages = max(1, (int) ceil($total / $perPage));
+        $page = max(1, min($totalPages, (int) $page));
+        $slice = array_slice($list, ($page - 1) * $perPage, $perPage);
+        foreach ($slice as $rel) {
+            $tag = (string) ($rel['tag'] ?? '');
+            if (!bot_update_valid_tag($tag, $ch)) {
+                continue;
+            }
+            $isCur = ($ver !== '' && $tag === $ver);
+            $dStr = bot_update_short_date((int) ($rel['published_at'] ?? 0), $lang);
+            if ($isCur) {
+                $label = "✅ {$tag} (" . bot_update_text($textbotlang, 'installedBadge', 'نسخه فعلی') . ")";
+            } else {
+                $icon = $ch === 'pr-release' ? '🧪' : '📦';
+                $label = "{$icon} {$tag}" . ($dStr !== '' ? " · {$dStr}" : '');
+            }
+            $rows[] = [[
+                'text' => $label,
+                'callback_data' => "botupdatepick:{$ch}:{$tag}",
+                'style' => $isCur ? 'success' : 'primary',
+            ]];
+        }
+        if ($totalPages > 1) {
+            $nav = [];
+            if ($page > 1) {
+                $nav[] = [
+                    'text' => bot_update_text($textbotlang, 'prevPageBtn', '➡️ صفحه قبل'),
+                    'callback_data' => "botupdatech:{$ch}:" . ($page - 1),
+                ];
+            }
+            if ($page < $totalPages) {
+                $nav[] = [
+                    'text' => bot_update_text($textbotlang, 'nextPageBtn', '⬅️ صفحه بعد'),
+                    'callback_data' => "botupdatech:{$ch}:" . ($page + 1),
+                ];
+            }
+            if ($nav) {
+                $rows[] = $nav;
+            }
+        }
+        $rows[] = [
+            [
+                'text' => bot_update_text($textbotlang, 'refreshListBtn', '🔄 بروزرسانی لیست'),
+                'callback_data' => "botupdatech:{$ch}:refresh",
+            ],
+            [
+                'text' => bot_update_text($textbotlang, 'backBtn', '🔙 بازگشت'),
+                'callback_data' => 'botupdatestatus',
+            ],
+        ];
+        return json_encode(['inline_keyboard' => $rows], JSON_UNESCAPED_UNICODE);
+    }
+    function bot_update_confirm_caption($channel, $rel, $lang = 'fa', $textbotlang = null)
+    {
+        $ch = bot_update_normalize_channel($channel);
+        $tag = (string) ($rel['tag'] ?? '');
+        $ver = trim((string) @file_get_contents(__DIR__ . '/version'));
+        $pubTs = (int) ($rel['published_at'] ?? 0);
+        $chName = $ch === 'pr-release' ? 'pr-release (آزمایشی)' : 'latest (پایدار)';
+        $out = bot_update_title_quote(bot_update_text($textbotlang, 'confirmUpdateTitle', '🔄 تأیید آپدیت به نسخه') . ' '
+            . htmlspecialchars($tag, ENT_QUOTES)) . "\n\n";
+        $out .= bot_update_text($textbotlang, 'targetChannel', 'کانال') . ": <b>" . htmlspecialchars($chName, ENT_QUOTES) . "</b>\n";
+        $out .= bot_update_text($textbotlang, 'currentVersion', 'نسخه فعلی') . ": <b>" . htmlspecialchars($ver === '' ? '—' : $ver, ENT_QUOTES) . "</b>\n";
+        $out .= bot_update_text($textbotlang, 'targetVersion', 'نسخه انتخاب‌شده') . ": <b>" . htmlspecialchars($tag, ENT_QUOTES) . "</b>\n";
+        if ($pubTs > 0) {
+            $out .= bot_update_text($textbotlang, 'releaseDate', 'تاریخ انتشار') . ": <b>" . bot_update_when($pubTs, $lang) . "</b>\n";
+        }
+        if ($ver !== '' && $tag === $ver) {
+            $out .= "\n" . bot_update_text($textbotlang, 'sameVersionNote', 'ℹ️ همین نسخه الان روی ربات نصبه؛ با تأیید، فایل‌های همین نسخه دوباره نصب می‌شن.') . "\n";
+        }
+        $out .= "\n<blockquote>" . bot_update_text(
+            $textbotlang,
+            'safety',
+            '✅ تنظیمات، دیتابیس، پنل‌ها و فایل config دست‌نخورده می‌مانند. پیش از شروع یک بکاپ کامل گرفته می‌شود و اگر آپدیت به مشکل بخورد، ربات خودکار به همین نسخه برمی‌گردد.'
+        ) . "</blockquote>\n\n";
+        return $out . bot_update_text($textbotlang, 'confirmUpdateAsk', 'آپدیت به همین نسخه شروع بشه؟');
+    }
+    function bot_update_confirm_keyboard($channel, $tag, $textbotlang = null)
+    {
+        $ch = bot_update_normalize_channel($channel);
+        $tag = trim((string) $tag);
+        return json_encode(['inline_keyboard' => [
+            [[
+                'text' => strtr(
+                    bot_update_text($textbotlang, 'confirmUpdateYes', '✅ تأیید و آپدیت به {version}'),
+                    ['{version}' => $tag]
+                ),
+                'callback_data' => "botupdatego:{$ch}:{$tag}",
+                'style' => 'primary',
+            ]],
+            [[
+                'text' => bot_update_text($textbotlang, 'backToVersionsBtn', '🔙 بازگشت به لیست نسخه‌ها'),
+                'callback_data' => "botupdatech:{$ch}",
+            ]],
+        ]], JSON_UNESCAPED_UNICODE);
     }
     // Everything the root watcher needs to redraw THIS message while it works.
     // It is written here, by the bot, already in the admin's own language: the
     // watcher is a shell script that knows nothing about languages and only
     // ever fills in {bar}, {percent} and {backup}.
-    function bot_update_ctx_write($from_id, $message_id, $lang, $textbotlang, $kind)
+    function bot_update_ctx_write($from_id, $message_id, $lang, $textbotlang, $kind, $targetVersion = '')
     {
         $bar = bot_update_text($textbotlang, 'barLine', '{bar}  <b>{percent}٪</b>');
+        $verEsc = htmlspecialchars(trim((string) $targetVersion), ENT_QUOTES);
+        $updHead = $verEsc !== ''
+            ? strtr(bot_update_text($textbotlang, 'progressUpdateVersion', '🔄 <b>در حال به‌روزرسانی به نسخه {version}…</b>'), ['{version}' => $verEsc])
+            : bot_update_text($textbotlang, 'progressUpdate', '🔄 <b>در حال به‌روزرسانی ربات…</b>');
         $head = bot_update_head_who($kind === 'rollback'
             ? bot_update_text($textbotlang, 'progressRollback', '♻️ <b>در حال بازگشت به نسخه قبلی…</b>')
-            : bot_update_text($textbotlang, 'progressUpdate', '🔄 <b>در حال به‌روزرسانی ربات…</b>'));
+            : $updHead);
         $done = bot_update_head_who($kind === 'rollback'
             ? bot_update_text($textbotlang, 'doneRollback', '✅ <b>ربات به نسخه قبلی برگشت.</b>')
-            : bot_update_text($textbotlang, 'doneUpdate', '✅ <b>ربات به‌روزرسانی شد.</b>'));
+            : ($verEsc !== ''
+                ? strtr(bot_update_text($textbotlang, 'doneUpdateVersion', '✅ <b>ربات به نسخه {version} به‌روزرسانی شد.</b>'), ['{version}' => $verEsc])
+                : bot_update_text($textbotlang, 'doneUpdate', '✅ <b>ربات به‌روزرسانی شد.</b>')));
         $ctx = [
             'chat_id' => (int) $from_id,
             'message_id' => (int) $message_id,
@@ -5231,12 +5492,16 @@ if (!function_exists('bot_update_request_path')) {
     }
     // What this message should say the instant the button is tapped, before the
     // watcher has had its first look: the same bar, sitting at zero.
-    function bot_update_progress_now($textbotlang, $kind, $percent = 0)
+    function bot_update_progress_now($textbotlang, $kind, $percent = 0, $targetVersion = '')
     {
         $bar = str_repeat('█', (int) round($percent / 10)) . str_repeat('░', 10 - (int) round($percent / 10));
+        $verEsc = htmlspecialchars(trim((string) $targetVersion), ENT_QUOTES);
+        $updHead = $verEsc !== ''
+            ? strtr(bot_update_text($textbotlang, 'progressUpdateVersion', '🔄 <b>در حال به‌روزرسانی به نسخه {version}…</b>'), ['{version}' => $verEsc])
+            : bot_update_text($textbotlang, 'progressUpdate', '🔄 <b>در حال به‌روزرسانی ربات…</b>');
         $head = bot_update_head_who($kind === 'rollback'
             ? bot_update_text($textbotlang, 'progressRollback', '♻️ <b>در حال بازگشت به نسخه قبلی…</b>')
-            : bot_update_text($textbotlang, 'progressUpdate', '🔄 <b>در حال به‌روزرسانی ربات…</b>'));
+            : $updHead);
         $line = strtr(bot_update_text($textbotlang, 'barLine', '{bar}  <b>{percent}٪</b>'), [
             '{bar}' => $bar,
             '{percent}' => (int) $percent,
@@ -5247,20 +5512,29 @@ if (!function_exists('bot_update_request_path')) {
             '<blockquote>تا پایان کار، ربات ممکن است چند لحظه جواب ندهد. همین پیام خودش به‌روز می‌شود.</blockquote>'
         );
     }
-    function bot_update_request_write($from_id, $message_id, $lang, $textbotlang, $channel = 'latest')
+    function bot_update_request_write($from_id, $message_id, $lang, $textbotlang, $channel = 'latest', $version = '')
     {
         if (bot_update_busy()) {
             return bot_update_text($textbotlang, 'alreadyBusy', '⏳ همین الان یک کار در جریان است - تا تمام شدنش صبر کن.');
         }
         $ch = bot_update_normalize_channel($channel);
-        if ($ch === 'pr' && bot_update_pr_version() === null) {
-            return bot_update_text($textbotlang, 'prNotAvailable', '❌ در حال حاضر هیچ نسخه آزمایشی (PR Release) فعالی منتشر نشده است.');
+        $ver = trim((string) $version);
+        if ($ver !== '') {
+            if (!bot_update_valid_tag($ver, $ch) || bot_update_find_release($ch, $ver) === null) {
+                return bot_update_text($textbotlang, 'versionNotFound', '❌ نسخهٔ انتخاب‌شده در این کانال پیدا نشد. دوباره از /update انتخاب کن.');
+            }
+        } elseif ($ch === 'pr-release' && empty(bot_update_channel_versions('pr-release')) && bot_update_pr_version() === null) {
+            return bot_update_text($textbotlang, 'prNotAvailable', '❌ در حال حاضر هیچ نسخه آزمایشی (pr-release) فعالی منتشر نشده است.');
         }
         // context first: the watcher can pick the request up within the second,
         // and a request that arrives without it would run the whole update
         // behind a message that never moves
-        bot_update_ctx_write($from_id, $message_id, $lang, $textbotlang, 'update');
-        $payload = json_encode(['at' => time(), 'channel' => $ch], JSON_UNESCAPED_UNICODE);
+        bot_update_ctx_write($from_id, $message_id, $lang, $textbotlang, 'update', $ver);
+        $reqData = ['at' => time(), 'channel' => $ch];
+        if ($ver !== '') {
+            $reqData['version'] = $ver;
+        }
+        $payload = json_encode($reqData, JSON_UNESCAPED_UNICODE);
         if (@file_put_contents(bot_update_request_path(), $payload) === false) {
             return bot_update_text(
                 $textbotlang,
@@ -5268,7 +5542,7 @@ if (!function_exists('bot_update_request_path')) {
                 "❌ نتوانستم درخواست را ثبت کنم.\n\nاحتمالاً پوشه ربات برای وب‌سرور قابل نوشتن نیست. یک بار <code>Ciro update</code> را از ترمینال اجرا کن تا درست شود."
             );
         }
-        return bot_update_progress_now($textbotlang, 'update', 0);
+        return bot_update_progress_now($textbotlang, 'update', 0, $ver);
     }
     // The closing message, built here rather than in the watcher: it is the
     // update screen itself - the version that is now installed, the date in
@@ -5285,6 +5559,7 @@ if (!function_exists('bot_update_request_path')) {
         // the answer kept from before the update would still say a newer one exists
         @unlink(__DIR__ . '/storage/update_latest.json');
         @unlink(__DIR__ . '/storage/update_pr.json');
+        @unlink(__DIR__ . '/storage/update_releases.json');
         $cap = bot_update_caption($lang, $t);
         if ($ok) {
             $backup = trim((string) $backup);

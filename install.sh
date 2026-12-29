@@ -864,17 +864,28 @@ github_pr_version() {
     fi
 }
 
-# Strict channel allowlist: only "latest" (master) or "pr" (PR pre-release branch).
+# Strict channel allowlist: only "latest" (master) or "pr" (pr-release branch).
 _normalize_channel() {
     case "$(printf '%s' "${1:-}" | tr '[:upper:]' '[:lower:]' | tr -d ' \t\r\n')" in
         latest|stable|master) echo "latest" ;;
-        pr|prerelease|pre-release) echo "pr" ;;
+        pr|pr-release|prerelease|pre-release) echo "pr" ;;
         *) echo "" ;;
     esac
 }
 
+# Strict release version tag allowlist: X.Y.Z or X.Y.Z-pr.N only (never arbitrary refs).
+_normalize_version_tag() {
+    local v
+    v=$(printf '%s' "${1:-}" | tr -d ' \t\r\n')
+    if [[ "$v" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-pr\.[0-9]+)?$ ]] && [ "${#v}" -le 24 ]; then
+        echo "$v"
+    else
+        echo ""
+    fi
+}
+
 # Read channel from a bot update_request file. Supports both the legacy plain
-# unix timestamp (always -> latest) and JSON {"at":...,"channel":"pr"|"latest"}.
+# unix timestamp (always -> latest) and JSON {"at":...,"channel":"pr-release"|"pr"|"latest"}.
 _read_request_channel() {
     local file="$1" raw="" ch=""
     [ -f "$file" ] || { echo "latest"; return 0; }
@@ -890,16 +901,41 @@ _read_request_channel() {
     [ -n "$ch" ] && echo "$ch" || echo "latest"
 }
 
-# Choose which release channel to download.
+# Read optional target release tag from a bot update_request JSON file.
+_read_request_version() {
+    local file="$1" raw="" ver=""
+    [ -f "$file" ] || { echo ""; return 0; }
+    raw=$(head -c 512 "$file" 2>/dev/null)
+    if command -v jq >/dev/null 2>&1 && printf '%s' "$raw" | grep -q '{'; then
+        ver=$(printf '%s' "$raw" | jq -r '.version // empty' 2>/dev/null)
+    elif printf '%s' "$raw" | grep -q '"version"'; then
+        ver=$(printf '%s' "$raw" | sed -nE 's/.*"version"[[:space:]]*:[[:space:]]*"([0-9A-Za-z._-]+)".*/\1/p' | head -n1)
+    elif printf '%s' "$raw" | grep -Eq '^[[:space:]]*version='; then
+        ver=$(printf '%s' "$raw" | sed -nE 's/^[[:space:]]*version=([0-9A-Za-z._-]+).*/\1/p' | head -n1)
+    fi
+    _normalize_version_tag "$ver"
+}
+
+# Choose which release channel (and optional exact version tag) to download.
 # Sets globals: SRC_CHANNEL, SRC_REF, SRC_ZIP_URL, SRC_LABEL
 # Default is always Latest (master). When a PR Release exists on branch `pr`,
 # interactive runs let the admin choose between Latest (default) and PR; CLI
-# runs accept --channel latest|pr and the bot's watcher passes CIRO_CHANNEL.
+# runs accept --channel latest|pr-release [--version <tag>] and the bot's watcher
+# passes CIRO_CHANNEL and CIRO_VERSION.
 # Returns: 0 = chosen, 1 = unavailable, 2 = user chose Back
 choose_source() {
-    local latest pr_ver want="" pick=""
+    local latest pr_ver want="" want_ver="" raw_ver="" pick=""
     latest=$(github_latest_version fresh)
     pr_ver=$(github_pr_version fresh)
+
+    raw_ver="${CIRO_VERSION:-${ARG_VERSION:-}}"
+    if [ -n "$raw_ver" ]; then
+        want_ver=$(_normalize_version_tag "$raw_ver")
+        if [ -z "$want_ver" ]; then
+            printf "    ${C_BAD}●${CR} ${C_BAD}Invalid version tag '%s'.${CR}\n" "$raw_ver"
+            return 1
+        fi
+    fi
 
     if [ -n "${CIRO_CHANNEL:-}" ]; then
         want=$(_normalize_channel "$CIRO_CHANNEL")
@@ -907,9 +943,14 @@ choose_source() {
     elif [ -n "${ARG_CHANNEL:-}" ]; then
         want=$(_normalize_channel "$ARG_CHANNEL")
         if [ -z "$want" ]; then
-            printf "    ${C_BAD}●${CR} ${C_BAD}Invalid channel '%s' (use 'latest' or 'pr').${CR}\n" "$ARG_CHANNEL"
+            printf "    ${C_BAD}●${CR} ${C_BAD}Invalid channel '%s' (use 'latest' or 'pr-release').${CR}\n" "$ARG_CHANNEL"
             return 1
         fi
+    elif [ -n "$want_ver" ]; then
+        case "$want_ver" in
+            *-pr.*) want="pr" ;;
+            *)      want="latest" ;;
+        esac
     elif [ -n "${CIRO_NONINTERACTIVE:-}" ] || [ -z "$pr_ver" ] || [ "$pr_ver" = "$latest" ]; then
         want="latest"
     else
@@ -923,7 +964,7 @@ choose_source() {
         read -r pick
         case "$(printf '%s' "$pick" | tr '[:upper:]' '[:lower:]' | tr -d ' \t\r\n')" in
             ""|1|latest|stable|master) want="latest" ;;
-            2|pr|prerelease|pre-release) want="pr" ;;
+            2|pr|pr-release|prerelease|pre-release) want="pr" ;;
             0|q|b|back) return 2 ;;
             *)
                 printf "    ${C_BAD}●${CR} ${C_BAD}Invalid choice. Select 1 (Latest) or 2 (PR).${CR}\n"
@@ -933,6 +974,20 @@ choose_source() {
     fi
 
     if [ "$want" = "pr" ]; then
+        if [ -n "$want_ver" ]; then
+            case "$want_ver" in
+                *-pr.*) ;;
+                *)
+                    printf "    ${C_BAD}●${CR} ${C_BAD}Version '%s' does not belong to pr-release channel.${CR}\n" "$want_ver"
+                    return 1
+                    ;;
+            esac
+            SRC_CHANNEL="pr"
+            SRC_REF="pr"
+            SRC_ZIP_URL="https://github.com/${GIT_REPO}/archive/refs/tags/${want_ver}.zip"
+            SRC_LABEL="PR Release (${want_ver})"
+            return 0
+        fi
         if [ -z "$pr_ver" ]; then
             printf "    ${C_BAD}●${CR} ${C_BAD}No active PR Release found on branch 'pr'.${CR}\n"
             return 1
@@ -942,6 +997,26 @@ choose_source() {
         SRC_ZIP_URL="https://github.com/${GIT_REPO}/archive/refs/heads/pr.zip"
         SRC_LABEL="PR Release (${pr_ver})"
     else
+        if [ -n "$want_ver" ]; then
+            case "$want_ver" in
+                *-pr.*)
+                    printf "    ${C_BAD}●${CR} ${C_BAD}Version '%s' does not belong to latest channel.${CR}\n" "$want_ver"
+                    return 1
+                    ;;
+            esac
+            SRC_CHANNEL="latest"
+            SRC_REF="master"
+            # When the chosen latest release equals master's active version (e.g. 1.0.4),
+            # pull master so hotfixes and the /update channel picker are preserved; for any
+            # historical release tag, download that exact immutable tag archive.
+            if [ -n "$latest" ] && [ "$want_ver" = "$latest" ]; then
+                SRC_ZIP_URL="https://github.com/${GIT_REPO}/archive/refs/heads/master.zip"
+            else
+                SRC_ZIP_URL="https://github.com/${GIT_REPO}/archive/refs/tags/${want_ver}.zip"
+            fi
+            SRC_LABEL="version ${want_ver}"
+            return 0
+        fi
         SRC_CHANNEL="latest"
         SRC_REF="master"
         SRC_ZIP_URL="https://github.com/${GIT_REPO}/archive/refs/heads/master.zip"
@@ -5022,16 +5097,17 @@ selfupdate_watch() {
             continue
         fi
         _selfupdate_ctx_load "$dir"
-        local req_channel
+        local req_channel req_version
         req_channel=$(_read_request_channel "$claimed")
-        _selfupdate_status "$dir" "running" "در حال آپدیت (${req_channel})"
+        req_version=$(_read_request_version "$claimed")
+        _selfupdate_status "$dir" "running" "در حال آپدیت (${req_version:-$req_channel})"
         _selfupdate_progress 0
         # STEP_TOTAL is what turns run_step's counter into a percentage. The
         # update path never set it, because a terminal gets a spinner instead -
         # seven is how many run_step calls update_bot makes, and run_step moves
         # the bar itself, so a step added later is counted without anyone
         # remembering to touch this.
-        ( CIRO_NONINTERACTIVE=1 CIRO_CHANNEL="$req_channel" CIRO_BOT_DIR="$dir" STEP_TOTAL=7 update_bot ) >> /tmp/ciro_selfupdate.log 2>&1
+        ( CIRO_NONINTERACTIVE=1 CIRO_CHANNEL="$req_channel" CIRO_VERSION="$req_version" CIRO_BOT_DIR="$dir" STEP_TOTAL=7 update_bot ) >> /tmp/ciro_selfupdate.log 2>&1
         rc=$?
         rm -f "$claimed"
         # the snapshot this run just took is what the admin would go back to -
@@ -7023,7 +7099,7 @@ function startstop_menu() {
 # ── Command-line argument parsing ────────────────────────────
 # Globals filled from flags (consumed by install/update where relevant)
 ARG_NAME=""     ARG_TOKEN=""   ARG_ADMIN=""    ARG_DOMAIN=""
-ARG_DBUSER=""   ARG_DBPASS=""  ARG_PORT=""     ARG_PMA_PORT="" ARG_CHANNEL=""
+ARG_DBUSER=""   ARG_DBPASS=""  ARG_PORT=""     ARG_PMA_PORT="" ARG_CHANNEL=""  ARG_VERSION=""
 
 print_usage() {
     cat <<USAGE
@@ -7064,7 +7140,8 @@ print_usage() {
     --pma-port <port>  phpMyAdmin's port (the bot's port, 443, or 1024-65535)
     --db-user <user>   Database user to create
     --db-pass <pass>   Database password (letters, digits, underscore; 6-64)
-    --channel <ch>     Release channel to install/update: latest (default) or pr
+    --channel <ch>     Release channel to install/update: latest (default) or pr-release
+    --version <tag>    Exact release version tag to install/update (e.g. 1.0.5-pr.1)
     -h, --help         Show this help
 
   Examples:
@@ -7366,7 +7443,16 @@ process_arguments() {
             --channel)
                 ARG_CHANNEL=$(_normalize_channel "${2:-}")
                 if [ -z "$ARG_CHANNEL" ]; then
-                    echo -e "\e[91mInvalid --channel value: ${2:-} (expected: latest or pr)\033[0m"
+                    echo -e "\e[91mInvalid --channel value: ${2:-} (expected: latest or pr-release)\033[0m"
+                    print_usage
+                    exit 1
+                fi
+                shift 2
+                ;;
+            --version)
+                ARG_VERSION=$(_normalize_version_tag "${2:-}")
+                if [ -z "$ARG_VERSION" ]; then
+                    echo -e "\e[91mInvalid --version value: ${2:-} (expected e.g. 1.0.4 or 1.0.5-pr.1)\033[0m"
                     print_usage
                     exit 1
                 fi
