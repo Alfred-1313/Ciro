@@ -10731,6 +10731,8 @@ nowpayments.io
     'time' => 'زمان',
     'timeDuration' => '⏳ زمان',
     'today' => '⛅️ امروز',
+    'weeklyStats' => '📅 هفتگی (۷ روز)',
+    'last30Stats' => '🗓 ۳۰ روز اخیر',
     'totalStats' => '⏱️ آمار کل',
     'transactionDeleted' => 'تراکنش حذف شده است',
     'transferAccount' => 'انتقال حساب کاربری ',

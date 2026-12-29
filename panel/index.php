@@ -31,15 +31,22 @@ $totalUsers = 0;
 $newToday = 0;
 $newInRange = 0;
 $txInRange = 0;
+$txPaidSum = [];
 $totalRevenue = [];
+$ordersRevenue = [];
+$otherRevenue = [];
+$ordersCountRange = 0;
+$renewCountRange = 0;
+$soldGbRange = 0.0;
 $activeNow = 0;
 $pendingPay = 0;
 $txToday = 0;
 $langCounts = [];
+$testProdName = (string) ($textbotlang['common']['labels']['testServiceName'] ?? '');
 
 try {
     $totalUsers = db_count($pdo, "SELECT COUNT(*) FROM user WHERE $uw", $up);
-    $newToday = db_count($pdo, "SELECT COUNT(*) FROM user WHERE register > ? AND $uw", array_merge([strtotime('today')], $up));
+    $newToday = db_count($pdo, "SELECT COUNT(*) FROM user WHERE " . dr_secs('register') . " >= ? AND $uw", array_merge([strtotime('today')], $up));
     if ($dr['active']) {
         $newInRange = db_count($pdo, "SELECT COUNT(*) FROM user WHERE $drU AND $uw", array_merge($dpU, $up));
     }
@@ -49,17 +56,65 @@ try {
 }
 
 try {
-    $totalRevenue = web_sum_by_currency("SELECT COALESCE(SUM(i.price_product),0) FROM invoice i WHERE i.Status IN ('active','end_of_time','end_of_volume','sendedwarn','send_on_hold')" . $revFrom . ($drI !== '' ? " AND $drI" : '') . " AND {lang}", $dpI, 'i', $lang);
+    $paidInvSql = "LOWER(COALESCE(i.Status, '')) NOT IN ('unpaid', 'unpiad', 'removebyadmin') AND i.name_product != ?";
+    $ordersRevenue = web_sum_by_currency(
+        "SELECT COALESCE(SUM(CAST(i.price_product AS DECIMAL(18,2))),0) FROM invoice i WHERE {$paidInvSql}" . $revFrom . ($drI !== '' ? " AND $drI" : '') . " AND {lang}",
+        array_merge([$testProdName], $dpI),
+        'i',
+        $lang
+    );
+    // Include paid renewals, extra volume, extra time & location changes in revenue
+    $dpS = [];
+    $drS = dr_cond($dr, dr_pay_secs('s.time'), $dpS);
+    $revFromS = $baseRev > 0 ? ' AND ' . dr_pay_secs('s.time') . ' > ' . $baseRev : '';
+    foreach ($lang !== '' ? [$lang] : panel_langs() as $sl) {
+        [$sw, $sp] = stats_lang_where($sl, 's', false);
+        $sCode = currency_for_lang($sl);
+        $sVal = (float) db_query(
+            $pdo,
+            "SELECT COALESCE(SUM(CAST(s.price AS DECIMAL(18,2))),0) FROM service_other s WHERE s.type IN ('extend_user','extra_user','extra_time_user','change_location') AND (s.type != 'extend_user' OR LOWER(COALESCE(s.status, '')) != 'unpaid')" . $revFromS . ($drS !== '' ? " AND $drS" : '') . " AND $sw",
+            array_merge($dpS, $sp)
+        )->fetchColumn();
+        $otherRevenue[$sCode] = ($otherRevenue[$sCode] ?? 0.0) + $sVal;
+    }
+    foreach (array_unique(array_merge(array_keys($ordersRevenue), array_keys($otherRevenue))) as $cCode) {
+        $totalRevenue[$cCode] = ($ordersRevenue[$cCode] ?? 0.0) + ($otherRevenue[$cCode] ?? 0.0);
+    }
+
+    $ordStats = db_query(
+        $pdo,
+        "SELECT COUNT(*) c, COALESCE(SUM(CASE WHEN i.Volume REGEXP '^[0-9]+(\\.[0-9]+)?$' THEN CAST(i.Volume AS DECIMAL(18,2)) ELSE 0 END), 0) gb FROM invoice i WHERE {$paidInvSql}" . $revFrom . ($drI !== '' ? " AND $drI" : '') . " AND $iw",
+        array_merge([$testProdName], $dpI, $ip)
+    )->fetch(PDO::FETCH_ASSOC) ?: [];
+    $ordersCountRange = (int) ($ordStats['c'] ?? 0);
+    $soldGbRange = round((float) ($ordStats['gb'] ?? 0), 1);
+
+    [$swAll, $spAll] = $lang !== '' ? stats_lang_where($lang, 's', false) : ['1 = 1', []];
+    $renewCountRange = db_count(
+        $pdo,
+        "SELECT COUNT(*) FROM service_other s WHERE s.type = 'extend_user' AND LOWER(COALESCE(s.status, '')) != 'unpaid'" . $revFromS . ($drS !== '' ? " AND $drS" : '') . " AND $swAll",
+        array_merge($dpS, $spAll)
+    );
     $activeNow = db_count($pdo, "SELECT COUNT(*) FROM invoice i WHERE i.Status='active'" . $actFrom . " AND $iw", $ip);
 } catch (Exception $e) {
 }
 
 try {
     $pendingPay = db_count($pdo, "SELECT COUNT(*) FROM Payment_report p WHERE p.payment_Status='waiting' AND $pw", $pp);
-    $txToday = db_count($pdo, "SELECT COUNT(*) FROM Payment_report p WHERE p.time > ? AND $pw" . $txFrom, array_merge([strtotime('today')], $pp));
-    if ($dr['active']) {
-        $txInRange = db_count($pdo, "SELECT COUNT(*) FROM Payment_report p WHERE $drP AND $pw" . $txFrom, array_merge($dpP, $pp));
-    }
+    $txToday = db_count($pdo, "SELECT COUNT(*) FROM Payment_report p WHERE " . dr_pay_secs('p.time') . " >= ? AND LOWER(COALESCE(p.payment_Status,'')) IN ('paid','success') AND $pw" . $txFrom, array_merge([strtotime('today')], $pp));
+    $txCond = $dr['active'] ? $drP : (dr_pay_secs('p.time') . ' >= ?');
+    $txParams = $dr['active'] ? $dpP : [strtotime('today')];
+    $txInRange = db_count(
+        $pdo,
+        "SELECT COUNT(*) FROM Payment_report p WHERE {$txCond} AND LOWER(COALESCE(p.payment_Status,'')) IN ('paid','success') AND p.Payment_Method NOT IN ('add balance by admin','low balance by admin') AND $pw" . $txFrom,
+        array_merge($txParams, $pp)
+    );
+    $txPaidSum = web_sum_by_currency(
+        "SELECT COALESCE(SUM(CAST(p.price AS DECIMAL(18,2))),0) FROM Payment_report p WHERE {$txCond} AND LOWER(COALESCE(p.payment_Status,'')) IN ('paid','success') AND p.Payment_Method NOT IN ('add balance by admin','low balance by admin')" . $txFrom . " AND {lang}",
+        $txParams,
+        'p',
+        $lang
+    );
 } catch (Exception $e) {
 }
 
@@ -73,7 +128,9 @@ try {
     [$pgW, $pgP] = $lang !== '' ? ['lang = ?', [$lang]] : ['1 = 1', []];
     $paygEver = db_count($pdo, "SELECT COUNT(*) FROM payg_service WHERE $pgW", $pgP);
     $paygOpen = db_count($pdo, "SELECT COUNT(*) FROM payg_service WHERE status IN ('waiting', 'active', 'stopped', 'paused') AND $pgW", $pgP);
-    foreach (db_fetchAll($pdo, "SELECT currency, SUM(amount) s FROM payg_charge WHERE $pgW" . ($baseRev > 0 ? ' AND hour_at > ' . $baseRev : '') . " GROUP BY currency", $pgP) as $pgRow) {
+    $pgDrParams = [];
+    $pgDrSql = dr_cond($dr, 'hour_at', $pgDrParams);
+    foreach (db_fetchAll($pdo, "SELECT currency, SUM(amount) s FROM payg_charge WHERE $pgW" . ($baseRev > 0 ? ' AND hour_at > ' . $baseRev : '') . ($pgDrSql !== '' ? " AND $pgDrSql" : '') . " GROUP BY currency", array_merge($pgP, $pgDrParams)) as $pgRow) {
         $paygIncome[$pgRow['currency']] = (float) $pgRow['s'];
     }
 } catch (Exception $e) {
@@ -145,7 +202,7 @@ $statSince = fn(int $base, bool $lead = true) => $base > 0 ? ' <span class="stat
         <?= $statBtn('rev', $baseRev) ?>
         <div class="stat-label">⟦i:coins⟧ <?= $textbotlang['panel']['dashTotalRevenue'] ?></div>
         <div class="stat-num"<?= count($totalRevenue) > 1 ? ' style="font-size:1.15rem;line-height:1.6"' : '' ?>><?= web_money_lines($totalRevenue) ?></div>
-        <div class="stat-meta"><?= $dr['active'] ? htmlspecialchars(dr_text($dr)) . ' · ' : '' ?><?= $textbotlang['panel']['dashTotalSales'] ?><?= $statSince($baseRev) ?></div>
+        <div class="stat-meta"><?= $dr['active'] ? htmlspecialchars(dr_text($dr)) . ' · ' : '' ?><?= number_format($ordersCountRange) ?> <?= $textbotlang['panel']['dashRecentOrders'] ?><?= $renewCountRange > 0 ? ' · ' . number_format($renewCountRange) . ' 🔄' : '' ?><?= $soldGbRange > 0 ? ' · ' . $soldGbRange . ' GB' : '' ?><?= $statSince($baseRev) ?></div>
     </div>
     <div class="stat warn">
         <?= $statBtn('act', $baseAct) ?>
@@ -154,13 +211,11 @@ $statSince = fn(int $base, bool $lead = true) => $base > 0 ? ' <span class="stat
         <?php if ($baseAct > 0): ?><div class="stat-meta"><?= $statSince($baseAct, false) ?></div><?php endif; ?>
     </div>
     <div class="stat <?= $pendingPay > 0 ? 'no' : '' ?>">
-        <?= $pendingPay > 0 ? '' : $statBtn('tx', $baseTx) ?>
-        <div class="stat-label"><?= $pendingPay > 0 ? '⟦i:hourglass:warn⟧ ' . $textbotlang['panel']['dashPendingPayment'] : '⟦i:receipt-text⟧ ' . $textbotlang['panel']['dashTodayTransaction'] ?></div>
-        <div class="stat-num" style="<?= $pendingPay > 0 ? 'color:var(--no)' : '' ?>">
-            <?= number_format($pendingPay > 0 ? $pendingPay : ($dr['active'] ? $txInRange : $txToday)) ?>
-        </div>
+        <?= $statBtn('tx', $baseTx) ?>
+        <div class="stat-label">⟦i:receipt-text⟧ <?= $dr['active'] ? htmlspecialchars(dr_text($dr)) : $textbotlang['panel']['dashTodayTransaction'] ?></div>
+        <div class="stat-num"<?= count($txPaidSum) > 1 ? ' style="font-size:1.15rem;line-height:1.6"' : '' ?>><?= web_money_lines($txPaidSum) ?></div>
         <div class="stat-meta">
-            <?= $pendingPay > 0 ? $textbotlang['panel']['dashReviewLink'] : (($dr['active'] ? htmlspecialchars(dr_text($dr)) . ' · ' : '') . $textbotlang['panel']['dashStatusRegistered'] . $statSince($baseTx)) ?>
+            <?= number_format($txInRange) ?> <?= $textbotlang['panel']['dashStatusRegistered'] ?><?= $pendingPay > 0 ? ' · <a href="payment.php?status=waiting" style="color:var(--no);font-weight:700">' . number_format($pendingPay) . ' ' . $textbotlang['panel']['dashPendingPayment'] . '</a>' : '' ?><?= $statSince($baseTx) ?>
         </div>
     </div>
     <?php if ($paygEver > 0): ?>

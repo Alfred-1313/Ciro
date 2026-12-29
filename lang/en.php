@@ -4365,26 +4365,26 @@ User username : @%s',
 <code>2025/09/08</code>',
                         'overall' => '📊 <b>Overall bot statistics</b>
 ━━━━━━━━━━━━━━━━━━
-👥 <b>Total users:</b> <code>%s</code> people  
-💳 <b>Users with purchases:</b> <code>%s</code> people  
-🧪 <b>Test accounts:</b> <code>%s</code> people  
-💰 <b>Total user balance:</b> <code>%s</code> Dollar  
+👥 <b>Total users:</b> <code>%s</code>
+💳 <b>Users with purchases:</b> <code>%s</code>
+🧪 <b>Test accounts:</b> <code>%s</code>
+💰 <b>Total user balance:</b> <code>%s</code>
 
-🧾 <b>Total sales count:</b> <code>%s</code>  
-🧾 <b>Total sales count of active services:</b> <code>%s</code>  
-💵 <b>Total sales:</b> <code>%s</code> Dollar  
-💵 <b>Total sales of active services:</b> <code>%s</code> Dollar  
-🔄 <b>Total renewals:</b> <code>%s</code> Dollar  
-📈 <b>Conversion rate to customer:</b> <code>%s</code>٪  
-💳 <b>Average purchase per customer:</b> <code>%s</code> Dollar  
-📅 <b>Projected monthly revenue:</b> <code>%s</code> Dollar  
-📊 <b>Renewal percentage of sales:</b> <code>%s</code>٪  
+🧾 <b>Total sales count:</b> <code>%s</code>
+🧾 <b>Active services sales count:</b> <code>%s</code>
+💵 <b>Total sales:</b> <code>%s</code>
+💵 <b>Active services sales:</b> <code>%s</code>
+🔄 <b>Total renewals:</b> <code>%s</code>
+📈 <b>Conversion rate:</b> <code>%s</code>%%
+💳 <b>Average per buyer:</b> <code>%s</code>
+📅 <b>Projected monthly revenue:</b> <code>%s</code>
+📊 <b>Renewal share of sales:</b> <code>%s</code>%%
 
 
-👨‍💼 <b>Total agents:</b> <code>%s</code> people  
-🔹 <b>Type N agents:</b> <code>%s</code> people  
-🔸 <b>Type N2 agents:</b> <code>%s</code> people  
-🧩 <b>Number of panels:</b> <code>%s</code>  
+👨‍💼 <b>Total resellers:</b> <code>%s</code>
+🔹 <b>Tier 1 (N):</b> <code>%s</code>
+🔸 <b>Tier 2 (N2):</b> <code>%s</code>
+🧩 <b>Panels:</b> <code>%s</code>
 %s
 ',
                         'lastHour' => '
@@ -5257,6 +5257,8 @@ We hope you had a good experience with the ease and speed of your service. If yo
                 'time' => 'Time',
                 'timeDuration' => '⏳ Time',
                 'today' => '⛅️ Today',
+                'weeklyStats' => '📅 Last 7 days',
+                'last30Stats' => '🗓 Last 30 days',
                 'totalStats' => '⏱️ Total statistics',
                 'transactionDeleted' => 'The transaction has been deleted',
                 'transferAccount' => 'Transfer user account ',

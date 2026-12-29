@@ -130,14 +130,105 @@ $qrV = (int) @filemtime(__DIR__ . '/assets/qrcode.js');
       </div>
       <div id="historyList"></div>
     </section>
+
+    <section id="pane-reseller" class="hidden">
+      <div class="card rs-hero">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px">
+          <strong style="font-size:14px" id="rsHeroTitle">👑 پنل نمایندگی</strong>
+          <span class="badge b-info" id="rsDaysBadge">—</span>
+        </div>
+        <div class="rs-stats">
+          <div class="rs-stat">
+            <div class="rs-stat-v" id="rsCreditVal">—</div>
+            <div class="rs-stat-l" id="rsCreditLbl">اعتبار خرید باقی‌مانده</div>
+          </div>
+          <div class="rs-stat">
+            <div class="rs-stat-v" id="rsSoldVal">—</div>
+            <div class="rs-stat-l" id="rsSoldLbl">فروش این دوره (حداقل)</div>
+          </div>
+        </div>
+        <div class="bar-track" style="margin-top:10px"><div class="bar-fill" id="rsQuotaBar" style="width:0%;background:linear-gradient(90deg,#8b5cf6,#38bdf8)"></div></div>
+        <div style="display:flex;justify-content:space-between;align-items:center;font-size:11px;color:var(--mute);margin-top:6px">
+          <span id="rsQuotaHint">حداقل فروش الزامی برای حفظ پنل نمایندگی</span>
+          <span id="rsQuotaPct" style="color:var(--gold2);font-weight:700">0%</span>
+        </div>
+        <button type="button" class="btn btn-gold" style="width:100%;margin-top:10px" id="rsTopupBtn" data-bot-action="topup">+ افزایش اعتبار خرید</button>
+      </div>
+
+      <div class="card" style="margin-top:12px">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">
+          <strong style="font-size:13px" id="rsCreateTitle">⚡️ ساخت اکانت سریع برای مشتری</strong>
+        </div>
+        <div class="rs-field hidden" id="rsPanelWrap">
+          <label class="rs-label" for="rsPanelSel" id="rsPanelLbl">پنل / سرور</label>
+          <select class="rs-select" id="rsPanelSel"></select>
+        </div>
+        <div class="seg-tabs hidden" id="rsModeTabs" style="margin-top:10px;margin-bottom:4px">
+          <button type="button" class="seg-tab active" data-rsmode="plan" id="rsTabPlan">📦 پلن‌های آماده</button>
+          <button type="button" class="seg-tab" data-rsmode="custom" id="rsTabCustom">🎚 حجم دلخواه</button>
+        </div>
+        <div class="rs-field" id="rsPlanWrap">
+          <label class="rs-label" for="rsProdSel" id="rsProdLbl">انتخاب حجم و پلن</label>
+          <select class="rs-select" id="rsProdSel"></select>
+        </div>
+        <div class="hidden" id="rsCustomWrap">
+          <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">
+            <div class="rs-field">
+              <label class="rs-label" for="rsCustomGb" id="rsCustomGbLbl">حجم (گیگابایت)</label>
+              <input type="number" class="rs-input" id="rsCustomGb" min="5" max="500" value="30" inputmode="numeric">
+            </div>
+            <div class="rs-field">
+              <label class="rs-label" for="rsCustomDaysFixed" id="rsCustomDaysLbl">مدت زمان</label>
+              <input type="text" class="rs-input" id="rsCustomDaysFixed" value="۶۰ روز (ثابت)" readonly style="opacity:.82;cursor:not-allowed;text-align:center;font-weight:700">
+            </div>
+          </div>
+        </div>
+        <div class="rs-field">
+          <label class="rs-label" for="rsQtyIn" id="rsQtyLbl">تعداد اکانت (ساخت تکی یا عمده ۱ تا ۵۰)</label>
+          <div class="rs-qty-row">
+            <input type="number" class="rs-input rs-qty-input" id="rsQtyIn" min="1" max="50" value="1" inputmode="numeric">
+            <div class="rs-qty-pills">
+              <button type="button" class="rs-qty-pill active" data-qty="1">1×</button>
+              <button type="button" class="rs-qty-pill" data-qty="5">5×</button>
+              <button type="button" class="rs-qty-pill" data-qty="10">10×</button>
+              <button type="button" class="rs-qty-pill" data-qty="20">20×</button>
+            </div>
+          </div>
+        </div>
+        <div class="rs-field">
+          <label class="rs-label" for="rsNoteIn" id="rsNoteLbl">نام یا یادداشت مشتری (اختیاری)</label>
+          <input type="text" class="rs-input" id="rsNoteIn" maxlength="80" placeholder="مثلاً: علی رضایی">
+        </div>
+        <div class="rs-field">
+          <label class="rs-label" for="rsUserIn" id="rsUserLbl">پسوند نام کاربری (اختیاری — انگلیسی)</label>
+          <input type="text" class="rs-input" id="rsUserIn" maxlength="20" dir="ltr" placeholder="auto">
+        </div>
+        <div class="rs-price-bar">
+          <div>
+            <div id="rsPriceLbl">مبلغ کسر از اعتبار:</div>
+            <div id="rsPriceSub" style="font-size:10px;color:var(--mute);margin-top:2px"></div>
+          </div>
+          <strong id="rsPriceVal" style="color:#ddd6fe;text-align:end">—</strong>
+        </div>
+        <button type="button" class="btn btn-gold" style="width:100%;margin-top:10px" id="rsCreateBtn">ساخت فوری و دریافت لینک</button>
+      </div>
+
+      <div style="display:flex;justify-content:space-between;align-items:center;margin:16px 2px 8px">
+        <strong style="font-size:13px" id="rsCrmTitle">لیست اکانت‌های فروخته‌شده شما</strong>
+        <span class="badge b-gold" id="rsCrmCount">0</span>
+      </div>
+      <input type="search" class="search-input" id="rsCrmSearch" placeholder="جستجو مشتری، نام کاربری یا سرور...">
+      <div id="rsCrmList"></div>
+    </section>
   </main>
 </div>
 
 <nav class="bottom-nav">
-  <div class="bottom-nav-inner">
+  <div class="bottom-nav-inner" id="bottomNavInner">
     <button type="button" class="nav-btn active" data-tab="home"><span>⌂</span><span id="navHome">خانه</span></button>
     <button type="button" class="nav-btn" data-tab="services"><span>◈</span><span id="navServices">سرویس‌ها</span></button>
     <button type="button" class="nav-btn" data-tab="history"><span>☰</span><span id="navHistory">تراکنش‌ها</span></button>
+    <button type="button" class="nav-btn hidden" id="navBtnReseller" data-tab="reseller"><span>♛</span><span id="navReseller">نمایندگی</span></button>
   </div>
 </nav>
 
@@ -185,6 +276,22 @@ $qrV = (int) @filemtime(__DIR__ . '/assets/qrcode.js');
   </div>
 </div>
 
+<div class="sheet-veil" id="deliveryVeil">
+  <div class="sheet" style="text-align:center">
+    <div class="sheet-head">
+      <strong id="delivTitle">✅ اکانت با موفقیت ساخته شد</strong>
+      <button type="button" class="icon-btn" data-close="deliveryVeil">✕</button>
+    </div>
+    <div id="delivQr" style="display:inline-block;padding:10px;background:#fff;border-radius:14px"></div>
+    <div class="rs-delivery-msg" id="delivMsg"></div>
+    <div class="ref-actions">
+      <button type="button" class="btn" id="delivCopyLink">کپی لینک</button>
+      <button type="button" class="btn btn-gold" id="delivCopyMsg">کپی متن تحویل</button>
+    </div>
+    <button type="button" class="support-btn" id="delivShare" style="margin-top:8px">ارسال مستقیم به مشتری</button>
+  </div>
+</div>
+
 <div class="toast" id="toast"></div>
 
 <script src="assets/qrcode.js?v=<?= $qrV ?>"></script>
@@ -195,7 +302,7 @@ $qrV = (int) @filemtime(__DIR__ . '/assets/qrcode.js');
     try { tg.ready(); tg.expand(); tg.setHeaderColor('#07080f'); tg.setBackgroundColor('#07080f'); } catch (e) {}
   }
 
-  var state = { data: null, tab: 'home', svcFilter: 'all', histTab: 'payments', lang: 'fa' };
+  var state = { data: null, tab: 'home', svcFilter: 'all', histTab: 'payments', lang: 'fa', rsCatalog: null, rsMode: 'plan' };
   var I18N = {
     fa: {
       balance: 'موجودی کیف‌پول', toman: 'تومان', active: 'سرویس فعال', remGb: 'گیگ باقی‌مانده', expiring: 'رو به اتمام',
@@ -226,6 +333,27 @@ $qrV = (int) @filemtime(__DIR__ . '/assets/qrcode.js');
       cancelBtn: 'انصراف', resetConfirmOk: 'تایید تغییر لینک', resetting: 'در حال تغییر...',
       resetSuccess: 'لینک اشتراک جدید ساخته شد ✓', resetFailed: 'تغییر لینک ناموفق بود. دوباره تلاش کنید.',
       lastSeenPrefix: 'آخرین اتصال:', langSaved: 'زبان به فارسی تغییر کرد ✓',
+      navReseller: 'نمایندگی', rsHeroTitle: '👑 پنل نمایندگی',
+      rsCreditLbl: 'اعتبار خرید باقی‌مانده', rsSoldLbl: 'فروش این دوره (حداقل)',
+      rsTopupBtn: '+ افزایش اعتبار خرید', rsCreateTitle: '⚡️ ساخت اکانت سریع برای مشتری',
+      rsPanelLbl: 'پنل / سرور', rsProdLbl: 'انتخاب حجم و پلن',
+      rsTabPlan: '📦 پلن‌های آماده', rsTabCustom: '🎚 حجم دلخواه', rsCustomGbLbl: 'حجم (گیگابایت)', rsCustomDaysLbl: 'مدت زمان', rsFixed60: '۶۰ روز (ثابت)', rsPerGb: 'تومان/گیگ',
+      rsQtyLbl: 'تعداد اکانت (ساخت تکی یا عمده ۱ تا ۵۰)', rsErrQty: 'تعداد باید بین ۱ تا ۵۰ باشد.',
+      rsErrCustom: 'حجم یا مدت انتخاب‌شده خارج از بازه مجاز است.',
+      rsNoteLbl: 'نام یا یادداشت مشتری (اختیاری)', rsNotePh: 'مثلاً: علی رضایی',
+      rsUserLbl: 'پسوند نام کاربری (اختیاری — انگلیسی)', rsPriceLbl: 'مبلغ کسر از اعتبار:',
+      rsCreateBtn: 'ساخت فوری و دریافت لینک', rsCreateBulkBtn: 'ساخت فوری {n} اکانت و دریافت لینک‌ها', rsCreating: 'در حال ساخت...',
+      rsCrmTitle: 'لیست اکانت‌های فروخته‌شده شما', rsCrmPh: 'جستجو مشتری، نام کاربری یا سرور...',
+      rsNoCatalog: 'هیچ پنل یا پلن نمایندگی فعالی یافت نشد.',
+      rsErrBal: 'اعتبار خرید شما برای این تعداد/پلن کافی نیست.',
+      rsErrUser: 'پسوند نام کاربری فقط حروف کوچک انگلیسی، عدد و _ (۳ تا ۲۰ کاراکتر).',
+      rsErrCreate: 'ساخت اکانت روی سرور ناموفق بود (اعتبار برگشت داده شد).',
+      delivTitle: '✅ اکانت با موفقیت ساخته شد', delivBulkTitle: '✅ {n} اکانت با موفقیت ساخته شد',
+      delivCopyLink: 'کپی لینک', delivCopyAllLinks: 'کپی همه لینک‌ها',
+      delivCopyMsg: 'کپی متن تحویل', delivShare: 'ارسال مستقیم به مشتری',
+      delivCreated: 'اکانت جدید ساخته شد و به فروش دوره اضافه شد ✓',
+      delivBulkCreated: '{n} اکانت ساخته شد و به فروش دوره اضافه شد ✓',
+      delivPartialWarn: '⚠️ {f} مورد ساخته نشد و مبلغ آن به اعتبار شما برگشت داده شد.',
       invitedListTitle: 'افراد دعوت‌شده توسط شما', noInvitedYet: 'هنوز کسی با لینک شما عضو نشده است.',
       roles: { f: 'کاربر عادی', n: 'نماینده سطح ۱', n2: 'نماینده پیشرفته' },
       st: { active: 'فعال', on_hold: 'در انتظار اتصال', limited: 'اتمام حجم', expired: 'منقضی', disabled: 'غیرفعال' },
@@ -260,6 +388,27 @@ $qrV = (int) @filemtime(__DIR__ . '/assets/qrcode.js');
       cancelBtn: 'Cancel', resetConfirmOk: 'Reset Link', resetting: 'Resetting...',
       resetSuccess: 'New subscription link generated ✓', resetFailed: 'Failed to reset link. Please try again.',
       lastSeenPrefix: 'Last seen:', langSaved: 'Language switched to English ✓',
+      navReseller: 'Reseller', rsHeroTitle: '👑 Reseller Hub',
+      rsCreditLbl: 'Available Purchasing Credit', rsSoldLbl: 'Cycle Sales (Min)',
+      rsTopupBtn: '+ Add Credit', rsCreateTitle: '⚡️ Quick Create for Customer',
+      rsPanelLbl: 'Server / Panel', rsProdLbl: 'Select Volume & Plan',
+      rsTabPlan: '📦 Preset Plans', rsTabCustom: '🎚 Custom Volume', rsCustomGbLbl: 'Volume (GB)', rsCustomDaysLbl: 'Duration', rsFixed60: '60 days (Fixed)', rsPerGb: 'Toman/GB',
+      rsQtyLbl: 'Quantity (Single or Bulk 1–50)', rsErrQty: 'Quantity must be between 1 and 50.',
+      rsErrCustom: 'Selected volume or duration is out of allowed range.',
+      rsNoteLbl: 'Customer Name / Note (optional)', rsNotePh: 'e.g. Ali Rezaei',
+      rsUserLbl: 'Username suffix (optional — a-z, 0-9, _)', rsPriceLbl: 'Deducted from credit:',
+      rsCreateBtn: 'Create & Get Link', rsCreateBulkBtn: 'Create {n} Accounts & Get Links', rsCreating: 'Creating...',
+      rsCrmTitle: 'Your Sold Customer Accounts', rsCrmPh: 'Search customer, username or server...',
+      rsNoCatalog: 'No active reseller panels or plans found.',
+      rsErrBal: 'Insufficient purchasing credit for this order.',
+      rsErrUser: 'Username suffix must be 3-20 lowercase letters, digits or _.',
+      rsErrCreate: 'Panel creation failed (credit refunded).',
+      delivTitle: '✅ Account Created', delivBulkTitle: '✅ {n} Accounts Created',
+      delivCopyLink: 'Copy Link', delivCopyAllLinks: 'Copy All Links',
+      delivCopyMsg: 'Copy Delivery Text', delivShare: 'Send in Telegram',
+      delivCreated: 'Account created and added to your cycle sales ✓',
+      delivBulkCreated: '{n} accounts created and added to your cycle sales ✓',
+      delivPartialWarn: '⚠️ {f} failed and were automatically refunded to your credit.',
       invitedListTitle: 'People you invited', noInvitedYet: 'No one has joined with your link yet.',
       roles: { f: 'Member', n: 'Reseller L1', n2: 'Pro Reseller' },
       st: { active: 'Active', on_hold: 'On hold', limited: 'Limit reached', expired: 'Expired', disabled: 'Disabled' },
@@ -325,15 +474,27 @@ $qrV = (int) @filemtime(__DIR__ . '/assets/qrcode.js');
       btnWalletTopup: 'walletTopup', btnWalletBuy: 'walletBuy',
       confirmTitle: 'resetConfirmTitle', confirmText: 'resetConfirmText',
       confirmCancel: 'cancelBtn', confirmOk: 'resetConfirmOk',
+      navReseller: 'navReseller', rsHeroTitle: 'rsHeroTitle',
+      rsCreditLbl: 'rsCreditLbl', rsSoldLbl: 'rsSoldLbl', rsQuotaHint: 'quotaHint',
+      rsTopupBtn: 'rsTopupBtn', rsCreateTitle: 'rsCreateTitle',
+      rsPanelLbl: 'rsPanelLbl', rsProdLbl: 'rsProdLbl',
+      rsTabPlan: 'rsTabPlan', rsTabCustom: 'rsTabCustom', rsCustomGbLbl: 'rsCustomGbLbl', rsCustomDaysLbl: 'rsCustomDaysLbl',
+      rsQtyLbl: 'rsQtyLbl', rsNoteLbl: 'rsNoteLbl',
+      rsUserLbl: 'rsUserLbl', rsPriceLbl: 'rsPriceLbl', rsCreateBtn: 'rsCreateBtn',
+      rsCrmTitle: 'rsCrmTitle', delivTitle: 'delivTitle', delivCopyLink: 'delivCopyLink',
+      delivCopyMsg: 'delivCopyMsg', delivShare: 'delivShare',
       chipAll: 'all', chipActive: 'active', chipEnded: 'ended', tabPay: 'payments', tabOrd: 'orders',
       navHome: 'home', navServices: 'services', navHistory: 'history',
     };
     Object.keys(m).forEach(function (id) { var el = document.getElementById(id); if (el) el.textContent = tr(m[id]); });
     var lb = document.getElementById('btnLang'); if (lb) lb.textContent = state.lang === 'fa' ? 'EN' : 'FA';
     var srch = document.getElementById('svcSearch'); if (srch) srch.placeholder = tr('searchPlaceholder');
+    var rsNote = document.getElementById('rsNoteIn'); if (rsNote) rsNote.placeholder = tr('rsNotePh');
+    var rsCrmS = document.getElementById('rsCrmSearch'); if (rsCrmS) rsCrmS.placeholder = tr('rsCrmPh');
     var qcb = document.getElementById('qrCopyBtn'); if (qcb) qcb.textContent = tr('copySub');
     var apt = document.getElementById('appsTitle'); if (apt) apt.textContent = tr('appsTitle');
     var rfb = document.getElementById('btnRefresh'); if (rfb) rfb.title = tr('refreshTitle');
+    var dFix = document.getElementById('rsCustomDaysFixed'); if (dFix) dFix.value = tr('rsFixed60');
   }
 
   function openTgUrl(url, closeAfter) {
@@ -631,8 +792,296 @@ $qrV = (int) @filemtime(__DIR__ . '/assets/qrcode.js');
 
     var activeSvcs = d.services.filter(function (s) { return s.status === 'active' || s.status === 'on_hold'; }).slice(0, 2);
     document.getElementById('homeSvcs').innerHTML = activeSvcs.length ? activeSvcs.map(serviceCardHtml).join('') : '<div class="card" style="text-align:center;color:var(--mute)">' + tr('empty') + '</div>';
+
+    var isRs = d.profile && (d.profile.agent === 'n' || d.profile.agent === 'n2');
+    document.getElementById('navBtnReseller').classList.toggle('hidden', !isRs);
+    document.getElementById('bottomNavInner').classList.toggle('cols-4', isRs);
+    if (isRs) {
+      renderResellerTab();
+    } else if (state.tab === 'reseller') {
+      switchTab('home');
+    }
+
     renderServices();
     renderHistory();
+  }
+
+  function filteredRsProducts() {
+    if (!state.rsCatalog || !Array.isArray(state.rsCatalog.products)) return [];
+    var loc = document.getElementById('rsPanelSel').value || '';
+    return state.rsCatalog.products.filter(function (p) {
+      return !loc || p.location === '/all' || p.location === loc;
+    });
+  }
+
+  function currentRsPanel() {
+    if (!state.rsCatalog || !Array.isArray(state.rsCatalog.panels)) return null;
+    var name = document.getElementById('rsPanelSel').value || '';
+    return state.rsCatalog.panels.find(function (p) { return p.name === name; }) || state.rsCatalog.panels[0] || null;
+  }
+
+  function calcCustomPrice(cvol, gb) {
+    if (!cvol || gb <= 0) return 0;
+    var minV = cvol.vol_min || 5, maxV = cvol.vol_max || 500;
+    if (gb < minV || gb > maxV) return 0;
+    var days = 60;
+    var step = cvol.round_step || 0;
+    var raw = 0;
+    if (cvol.source === 'cvol') {
+      var tier = 0;
+      (cvol.tiers || []).forEach(function (pair) { if (gb >= pair[0]) tier = pair[1]; });
+      raw = gb * (cvol.rate_gb || 0) * (100 - tier) / 100 + days * (cvol.rate_day || 0);
+      if (cvol.sale_pct > 0) raw = raw * (100 - cvol.sale_pct) / 100;
+    } else if (Array.isArray(cvol.brackets) && cvol.brackets.length) {
+      var chosen = cvol.brackets[0];
+      for (var i = 0; i < cvol.brackets.length; i++) {
+        if (gb >= cvol.brackets[i].vol) chosen = cvol.brackets[i];
+        else break;
+      }
+      raw = gb * (chosen.rate || 0);
+      if (gb >= chosen.vol && raw < chosen.price) raw = chosen.price;
+    }
+    var basePrice = step > 0 ? (Math.ceil(raw / step) * step) : Math.round(raw);
+    var disc = (state.rsCatalog && state.rsCatalog.discount_pct) ? state.rsCatalog.discount_pct : 0;
+    if (disc > 0) basePrice = Math.round(basePrice - (basePrice * disc / 100));
+    return Math.max(0, Math.round(basePrice));
+  }
+
+  function currentRsQty() {
+    var v = parseInt(document.getElementById('rsQtyIn').value, 10);
+    if (isNaN(v) || v < 1) return 1;
+    if (v > 50) return 50;
+    return v;
+  }
+
+  function syncQtyPills(q) {
+    document.querySelectorAll('.rs-qty-pill').forEach(function (b) {
+      b.classList.toggle('active', parseInt(b.dataset.qty, 10) === q);
+    });
+  }
+
+  function updateRsPricePreview() {
+    var p = currentRsPanel();
+    var qty = currentRsQty();
+    syncQtyPills(qty);
+    var unitPrice = 0, unitGb = 0;
+    if (state.rsMode === 'custom' && p && p.cvol) {
+      var gb = parseInt(document.getElementById('rsCustomGb').value, 10) || 0;
+      unitPrice = calcCustomPrice(p.cvol, gb);
+      unitGb = gb;
+    } else {
+      var sel = document.getElementById('rsProdSel');
+      var list = filteredRsProducts();
+      var prod = list.find(function (x) { return x.code === sel.value; });
+      if (prod) { unitPrice = prod.price; unitGb = prod.volume_gb; }
+    }
+    var totalPrice = unitPrice * qty;
+    var subEl = document.getElementById('rsPriceSub');
+    if (unitPrice > 0) {
+      document.getElementById('rsPriceVal').textContent = fmtNum(totalPrice) + ' ' + tr('toman');
+      var perGbTxt = (state.rsMode === 'custom' && unitGb > 0)
+        ? (' · ' + fmtNum(Math.round(unitPrice / unitGb)) + ' ' + tr('rsPerGb'))
+        : '';
+      subEl.textContent = qty > 1
+        ? (qty + ' × ' + fmtNum(unitPrice) + ' · +' + fmtNum(Math.round(unitGb * qty * 10) / 10) + ' GB' + perGbTxt)
+        : ('+' + fmtNum(unitGb) + ' GB' + perGbTxt);
+    } else {
+      document.getElementById('rsPriceVal').textContent = '—';
+      subEl.textContent = '';
+    }
+    var btn = document.getElementById('rsCreateBtn');
+    if (btn && !btn.disabled) {
+      btn.textContent = qty > 1 ? tr('rsCreateBulkBtn').replace('{n}', fmtNum(qty)) : tr('rsCreateBtn');
+    }
+  }
+
+  function setRsMode(mode) {
+    var p = currentRsPanel();
+    var hasCvol = !!(p && p.cvol);
+    var prods = filteredRsProducts();
+    if (mode === 'custom' && !hasCvol) mode = 'plan';
+    if (mode === 'plan' && prods.length === 0 && hasCvol) mode = 'custom';
+    state.rsMode = mode;
+    document.querySelectorAll('[data-rsmode]').forEach(function (b) { b.classList.toggle('active', b.dataset.rsmode === mode); });
+    document.getElementById('rsPlanWrap').classList.toggle('hidden', mode !== 'plan');
+    document.getElementById('rsCustomWrap').classList.toggle('hidden', mode !== 'custom');
+    updateRsPricePreview();
+  }
+
+  function renderResellerCatalog() {
+    var pSel = document.getElementById('rsPanelSel');
+    var prSel = document.getElementById('rsProdSel');
+    var panels = (state.rsCatalog && state.rsCatalog.panels) || [];
+    var oldP = pSel.value;
+    pSel.innerHTML = panels.map(function (p) {
+      return '<option value="' + esc(p.name) + '">' + esc(p.name) + '</option>';
+    }).join('');
+    if (oldP && panels.some(function (x) { return x.name === oldP; })) pSel.value = oldP;
+
+    // Hide server dropdown completely when there is only 1 panel
+    document.getElementById('rsPanelWrap').classList.toggle('hidden', panels.length <= 1);
+
+    var prods = filteredRsProducts();
+    prSel.innerHTML = prods.map(function (pr) {
+      var info = pr.volume_gb + ' GB · ' + (pr.days > 0 ? pr.days + 'd' : tr('unlimited'));
+      return '<option value="' + esc(pr.code) + '">' + esc(pr.name) + ' (' + esc(info) + ' — ' + fmtNum(pr.price) + ')</option>';
+    }).join('');
+
+    var curP = currentRsPanel();
+    var cvol = curP ? curP.cvol : null;
+    document.getElementById('rsModeTabs').classList.toggle('hidden', !(cvol && prods.length > 0));
+    if (cvol) {
+      var gbIn = document.getElementById('rsCustomGb');
+      gbIn.min = cvol.vol_min || 5;
+      gbIn.max = cvol.vol_max || 500;
+    }
+    setRsMode(prods.length > 0 ? state.rsMode : (cvol ? 'custom' : 'plan'));
+    document.getElementById('rsCreateBtn').disabled = (panels.length === 0 || (prods.length === 0 && !cvol));
+    updateRsPricePreview();
+  }
+
+  async function loadResellerCatalog() {
+    var initData = tg ? (tg.initData || '') : '';
+    if (!initData) return;
+    try {
+      var res = await fetch('api.php?action=reseller_catalog', {
+        headers: { 'X-Telegram-Init-Data': initData },
+        cache: 'no-store',
+      });
+      var j = await res.json();
+      if (j.ok) {
+        state.rsCatalog = j;
+        renderResellerCatalog();
+      }
+    } catch (e) {}
+  }
+
+  function renderResellerTab() {
+    var d = state.data; if (!d || !d.profile) return;
+    var r = d.profile.reseller;
+    document.getElementById('rsCreditVal').textContent = fmtNum(d.profile.balance) + ' ' + tr('toman');
+    if (r) {
+      document.getElementById('rsSoldVal').textContent = r.quota_active ? (r.sold_gb + ' / ' + r.min_gb + ' GB') : (r.sold_gb + ' GB');
+      document.getElementById('rsDaysBadge').textContent = r.quota_active ? (r.days_left + ' ' + tr('daysLeft')) : (r.exempt ? 'Exempt' : 'Active');
+      document.getElementById('rsQuotaBar').style.width = Math.min(100, r.percent || 0) + '%';
+      document.getElementById('rsQuotaPct').textContent = (r.percent || 0) + '%';
+    }
+    var q = (document.getElementById('rsCrmSearch').value || '').toLowerCase();
+    var list = (d.services || []).filter(function (s) {
+      if (!q) return true;
+      return (s.username + ' ' + (s.note || '') + ' ' + s.product_name + ' ' + s.location).toLowerCase().indexOf(q) !== -1;
+    });
+    document.getElementById('rsCrmCount').textContent = fmtNum(list.length);
+    document.getElementById('rsCrmList').innerHTML = list.length ? list.map(function (s) {
+      var title = s.note ? (s.note + ' · ' + s.username) : (s.product_name || s.username);
+      var clone = Object.assign({}, s, { product_name: title });
+      return serviceCardHtml(clone);
+    }).join('') : '<div class="card" style="text-align:center;color:var(--mute)">' + tr('empty') + '</div>';
+  }
+
+  async function submitResellerCreate() {
+    var btn = document.getElementById('rsCreateBtn');
+    var p = currentRsPanel();
+    var panel = p ? p.name : '';
+    var code = document.getElementById('rsProdSel').value || '';
+    var qty = parseInt(document.getElementById('rsQtyIn').value, 10);
+    if (isNaN(qty) || qty < 1 || qty > 50) { toast(tr('rsErrQty')); return; }
+    var note = (document.getElementById('rsNoteIn').value || '').trim();
+    var uname = (document.getElementById('rsUserIn').value || '').trim().toLowerCase();
+    var payload = { mode: state.rsMode, panel: panel, qty: qty, note: note, username: uname };
+    if (!panel) { toast(tr('rsNoCatalog')); return; }
+    if (state.rsMode === 'custom') {
+      payload.gb = parseInt(document.getElementById('rsCustomGb').value, 10) || 0;
+      payload.days = 60;
+      var cMin = (p && p.cvol && p.cvol.vol_min) ? p.cvol.vol_min : 5;
+      var cMax = (p && p.cvol && p.cvol.vol_max) ? p.cvol.vol_max : 500;
+      if (payload.gb < cMin || payload.gb > cMax) { toast(tr('rsErrCustom')); return; }
+    } else {
+      if (!code) { toast(tr('rsNoCatalog')); return; }
+      payload.code_product = code;
+    }
+    if (uname && !/^[a-z0-9_]{3,20}$/.test(uname)) { toast(tr('rsErrUser')); return; }
+    haptic();
+    btn.disabled = true;
+    btn.textContent = tr('rsCreating') + (qty > 1 ? (' (0/' + qty + ')') : '');
+    try {
+      var res = await fetch('api.php?action=reseller_create', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-Telegram-Init-Data': tg ? (tg.initData || '') : '' },
+        body: JSON.stringify(payload),
+        cache: 'no-store',
+      });
+      var j = await res.json();
+      if (!j.ok) {
+        if (j.error === 'insufficient_balance') toast(tr('rsErrBal'));
+        else if (j.error === 'invalid_username') toast(tr('rsErrUser'));
+        else if (j.error === 'invalid_qty') toast(tr('rsErrQty'));
+        else if (j.error === 'invalid_custom_spec') toast(tr('rsErrCustom'));
+        else toast(tr('rsErrCreate'));
+        return;
+      }
+      var items = Array.isArray(j.items) && j.items.length ? j.items : (j.created ? [j.created] : []);
+      var cr = items[0];
+      if (!cr) { toast(tr('rsErrCreate')); return; }
+      if (state.data && state.data.profile) {
+        state.data.profile.balance = j.balance;
+        if (j.reseller) state.data.profile.reseller = j.reseller;
+      }
+      document.getElementById('rsNoteIn').value = '';
+      document.getElementById('rsUserIn').value = '';
+      document.getElementById('rsQtyIn').value = '1';
+      var isBulk = items.length > 1;
+      var qrBox = document.getElementById('delivQr');
+      var allLinks = items.map(function (it) { return it.subscription_url; }).filter(Boolean).join('\n');
+      var msgText = '';
+      if (isBulk) {
+        document.getElementById('delivTitle').textContent = tr('delivBulkTitle').replace('{n}', fmtNum(items.length));
+        qrBox.classList.add('hidden');
+        qrBox.innerHTML = '';
+        var warnLine = j.qty_failed > 0 ? (tr('delivPartialWarn').replace('{f}', fmtNum(j.qty_failed)) + '\n\n') : '';
+        var header = state.lang === 'en'
+          ? 'RoyalV Bulk Accounts (' + items.length + '× ' + cr.product_name + ' · ' + cr.volume_gb + ' GB)\nExpiry: ' + cr.expire_date + '\n\n'
+          : 'ساخت عمده RoyalV (' + items.length + ' عدد ' + cr.product_name + ' · ' + cr.volume_gb + ' گیگ)\nانقضا: ' + cr.expire_date + '\n\n';
+        var lines = items.map(function (it, idx) {
+          return (idx + 1) + ') ' + it.username + (it.note ? ' (' + it.note + ')' : '') + '\n' + it.subscription_url;
+        }).join('\n\n');
+        msgText = warnLine + header + lines;
+        document.getElementById('delivCopyLink').textContent = tr('delivCopyAllLinks');
+      } else {
+        document.getElementById('delivTitle').textContent = tr('delivTitle');
+        qrBox.classList.remove('hidden');
+        qrBox.innerHTML = cr.subscription_url ? window.RoyalQR.svg(cr.subscription_url, 170) : '';
+        msgText = (state.lang === 'en'
+          ? 'RoyalV VPN Account\n'
+            + 'Plan: ' + cr.product_name + '\n'
+            + 'Volume: ' + cr.volume_gb + ' GB | Expiry: ' + cr.expire_date + '\n'
+            + (cr.note ? ('Note: ' + cr.note + '\n') : '')
+            + 'Link:\n' + cr.subscription_url
+          : 'سرویس اختصاصی RoyalV\n'
+            + 'پلن: ' + cr.product_name + '\n'
+            + 'حجم: ' + cr.volume_gb + ' گیگ | انقضا: ' + cr.expire_date + '\n'
+            + (cr.note ? ('نام مشتری: ' + cr.note + '\n') : '')
+            + 'لینک اشتراک:\n' + cr.subscription_url);
+        document.getElementById('delivCopyLink').textContent = tr('delivCopyLink');
+      }
+      document.getElementById('delivMsg').textContent = msgText;
+      document.getElementById('delivCopyLink').onclick = function () { copyText(allLinks || cr.subscription_url); };
+      document.getElementById('delivCopyMsg').onclick = function () { copyText(msgText, tr('copiedGeneric')); };
+      document.getElementById('delivShare').onclick = function () {
+        var shareUrl = isBulk
+          ? ('https://t.me/share/url?url=' + encodeURIComponent('https://t.me/' + ((state.data && state.data.brand && state.data.brand.bot_username) || '')) + '&text=' + encodeURIComponent(msgText))
+          : ('https://t.me/share/url?url=' + encodeURIComponent(cr.subscription_url || '') + '&text=' + encodeURIComponent(msgText));
+        openTgUrl(shareUrl, false);
+      };
+      document.getElementById('deliveryVeil').classList.add('open');
+      toast(isBulk ? tr('delivBulkCreated').replace('{n}', fmtNum(items.length)) : tr('delivCreated'));
+      loadData(false);
+    } catch (e) {
+      toast(tr('connError'));
+    } finally {
+      btn.disabled = false;
+      updateRsPricePreview();
+    }
   }
 
   function renderServices() {
@@ -673,10 +1122,11 @@ $qrV = (int) @filemtime(__DIR__ . '/assets/qrcode.js');
   function switchTab(tab) {
     haptic();
     state.tab = tab;
-    ['home', 'services', 'history'].forEach(function (k) {
+    ['home', 'services', 'history', 'reseller'].forEach(function (k) {
       document.getElementById('pane-' + k).classList.toggle('hidden', k !== tab);
     });
     document.querySelectorAll('.nav-btn').forEach(function (b) { b.classList.toggle('active', b.dataset.tab === tab); });
+    if (tab === 'reseller' && !state.rsCatalog) loadResellerCatalog();
     window.scrollTo({ top: 0, behavior: 'smooth' });
   }
 
@@ -711,6 +1161,22 @@ $qrV = (int) @filemtime(__DIR__ . '/assets/qrcode.js');
   document.getElementById('confirmCancel').addEventListener('click', function () { document.getElementById('confirmVeil').classList.remove('open'); });
   document.getElementById('confirmOk').addEventListener('click', runRevokeSub);
   document.getElementById('svcSearch').addEventListener('input', renderServices);
+  document.getElementById('rsCrmSearch').addEventListener('input', renderResellerTab);
+  document.getElementById('rsPanelSel').addEventListener('change', renderResellerCatalog);
+  document.getElementById('rsProdSel').addEventListener('change', updateRsPricePreview);
+  document.getElementById('rsCustomGb').addEventListener('input', updateRsPricePreview);
+  document.getElementById('rsQtyIn').addEventListener('input', updateRsPricePreview);
+  document.querySelectorAll('.rs-qty-pill').forEach(function (b) {
+    b.addEventListener('click', function () {
+      haptic();
+      document.getElementById('rsQtyIn').value = b.dataset.qty;
+      updateRsPricePreview();
+    });
+  });
+  document.querySelectorAll('[data-rsmode]').forEach(function (b) {
+    b.addEventListener('click', function () { haptic(); setRsMode(b.dataset.rsmode); });
+  });
+  document.getElementById('rsCreateBtn').addEventListener('click', submitResellerCreate);
   document.querySelectorAll('.chip').forEach(function (c) {
     c.addEventListener('click', function () {
       haptic(); state.svcFilter = c.dataset.filter;

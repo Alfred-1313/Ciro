@@ -423,6 +423,549 @@ if ($action === 'revoke_sub') {
     ma_json(true, ['service' => $fresh]);
 }
 
+// =========================================================================
+// Reseller-only endpoints (strict server-side check: agent IN ('n', 'n2'))
+// =========================================================================
+function ma_require_reseller(array $user): string
+{
+    $tier = (string) ($user['agent'] ?? 'f');
+    if (!in_array($tier, ['n', 'n2'], true)) {
+        ma_json(false, ['error' => 'reseller_only'], 403);
+    }
+    return $tier;
+}
+
+function ma_reseller_discount_price(float $basePrice, array $user): float
+{
+    $disc = max(0.0, min(100.0, (float) ($user['pricediscount'] ?? 0)));
+    if ($disc > 0) {
+        return max(0.0, round($basePrice - ($basePrice * $disc / 100.0)));
+    }
+    return max(0.0, round($basePrice));
+}
+
+function ma_reseller_custom_spec(array $panelRow, array $user, string $lang): ?array
+{
+    global $pdo;
+    $tier = ma_require_reseller($user);
+    $panelName = (string) ($panelRow['name_panel'] ?? '');
+    if ($panelName === '' || ($panelRow['type'] ?? '') === 'Manualsale') {
+        return null;
+    }
+
+    $volMin = 5;
+    $volMax = 500;
+    $fixedDays = 60;
+
+    // 1) Admin explicitly configured custom volume (cvol.php) for this panel & reseller tier
+    if (function_exists('cvol_cfg') && function_exists('cvol_rate')) {
+        $c = cvol_cfg($panelRow);
+        if (!empty($c['on']) && !empty($c['levels'][$tier]) && !empty($c['langs'][$lang]['show'])) {
+            $rg = (float) (cvol_rate($c, $lang, 'gb', $tier) ?? 0);
+            $rd = (float) (cvol_rate($c, $lang, 'day', $tier) ?? 0);
+            if ($rg > 0 || $rd > 0) {
+                return [
+                    'source' => 'cvol',
+                    'mode' => 'vol',
+                    'vol_min' => max(1, (int) ($c['vol']['min'] ?? $volMin)),
+                    'vol_max' => max(10, (int) ($c['vol']['max'] ?? $volMax)),
+                    'days_fixed' => $fixedDays,
+                    'rate_gb' => $rg,
+                    'rate_day' => $rd,
+                    'tiers' => (array) ($c['tiers'] ?? []),
+                    'sale_pct' => function_exists('cvol_sale_pct') ? (int) cvol_sale_pct($c) : 0,
+                    'round_step' => (float) ($c['langs'][$lang]['round'] ?? ($lang === 'fa' ? 1000 : 0)),
+                    'brackets' => [],
+                ];
+            }
+        }
+    }
+
+    // 2) Auto anti-loss brackets derived directly from live regular plans for this tier (n / n2 -> fallback n -> f)
+    $tierOrder = $tier === 'n2' ? ['n2', 'n', 'f'] : [$tier, 'f'];
+    $langOrder = $lang !== 'fa' ? [$lang, 'fa'] : ['fa'];
+    $rows = [];
+    foreach ($langOrder as $tryLang) {
+        foreach ($tierOrder as $tryTier) {
+            try {
+                $st = $pdo->prepare(
+                    "SELECT price_product, Volume_constraint, Service_time
+                     FROM product
+                     WHERE agent = ?
+                       AND (Location = ? OR Location = '/all')
+                       AND (FIND_IN_SET(?, lang) OR lang = 'all' OR lang IS NULL OR lang = '')
+                       AND CAST(Volume_constraint AS DECIMAL(18,2)) > 0
+                       AND CAST(price_product AS DECIMAL(18,2)) > 0"
+                );
+                $st->execute([$tryTier, $panelName, $tryLang]);
+                $rows = $st->fetchAll(PDO::FETCH_ASSOC) ?: [];
+                if (!empty($rows)) {
+                    break 2;
+                }
+            } catch (Throwable $e) {
+                error_log('ma_reseller_custom_spec plans: ' . $e->getMessage());
+            }
+        }
+    }
+    if (empty($rows)) {
+        return null;
+    }
+
+    // Group by volume: prefer exact 60-day plan; else highest safe per-GB rate among timed plans (never underprice)
+    $byVol = [];
+    $hasTimed = false;
+    foreach ($rows as $r) {
+        if ((int) ($r['Service_time'] ?? 0) > 0) {
+            $hasTimed = true;
+            break;
+        }
+    }
+    foreach ($rows as $r) {
+        $v = (float) ($r['Volume_constraint'] ?? 0);
+        $p = (float) ($r['price_product'] ?? 0);
+        $d = (int) ($r['Service_time'] ?? 0);
+        if ($v <= 0 || $p <= 0) {
+            continue;
+        }
+        if ($hasTimed && $d === 0) {
+            continue;
+        }
+        $rate = $p / $v;
+        $vk = (string) round($v, 2);
+        if (!isset($byVol[$vk])) {
+            $byVol[$vk] = ['vol' => $v, 'rate' => $rate, 'price' => $p, 'exact60' => ($d === 60)];
+        } else {
+            $cur = $byVol[$vk];
+            if ($d === 60 && !$cur['exact60']) {
+                $byVol[$vk] = ['vol' => $v, 'rate' => $rate, 'price' => $p, 'exact60' => true];
+            } elseif (($d === 60) === $cur['exact60'] && $rate > $cur['rate']) {
+                $byVol[$vk] = ['vol' => $v, 'rate' => $rate, 'price' => $p, 'exact60' => ($d === 60)];
+            }
+        }
+    }
+    if (empty($byVol)) {
+        return null;
+    }
+
+    usort($byVol, function ($a, $b) {
+        return $a['vol'] <=> $b['vol'];
+    });
+    $brackets = [];
+    foreach ($byVol as $b) {
+        $brackets[] = [
+            'vol' => round((float) $b['vol'], 2),
+            'rate' => (float) ceil($b['rate']),
+            'price' => (float) round($b['price']),
+        ];
+    }
+
+    return [
+        'source' => 'plans',
+        'mode' => 'vol',
+        'vol_min' => $volMin,
+        'vol_max' => $volMax,
+        'days_fixed' => $fixedDays,
+        'rate_gb' => (float) $brackets[0]['rate'],
+        'rate_day' => 0.0,
+        'tiers' => [],
+        'sale_pct' => 0,
+        'round_step' => $lang === 'fa' ? 1000.0 : 0.0,
+        'brackets' => $brackets,
+    ];
+}
+
+function ma_reseller_custom_quote(array $spec, int $gb, string $lang): ?array
+{
+    $min = (int) ($spec['vol_min'] ?? 5);
+    $max = (int) ($spec['vol_max'] ?? 500);
+    if ($gb < $min || $gb > $max) {
+        return null;
+    }
+    $days = 60;
+    $roundStep = (float) ($spec['round_step'] ?? ($lang === 'fa' ? 1000.0 : 0.0));
+
+    if (($spec['source'] ?? '') === 'cvol') {
+        $rg = (float) ($spec['rate_gb'] ?? 0);
+        $rd = (float) ($spec['rate_day'] ?? 0);
+        if ($rg <= 0 && $rd <= 0) {
+            return null;
+        }
+        $tierPct = 0;
+        foreach ((array) ($spec['tiers'] ?? []) as $pair) {
+            if (is_array($pair) && isset($pair[0], $pair[1]) && $gb >= (int) $pair[0]) {
+                $tierPct = (int) $pair[1];
+            }
+        }
+        $sum = $gb * $rg * (100 - $tierPct) / 100.0 + $days * $rd;
+        $salePct = (int) ($spec['sale_pct'] ?? 0);
+        if ($salePct > 0) {
+            $sum = $sum * (100 - $salePct) / 100.0;
+        }
+        $price = $roundStep > 0 ? (ceil($sum / $roundStep) * $roundStep) : round($sum, 2);
+        if ($price <= 0) {
+            return null;
+        }
+        return [
+            'price' => (float) $price,
+            'gb' => $gb,
+            'days' => $days,
+            'unit_rate' => round($price / $gb, 2),
+        ];
+    }
+
+    $brackets = (array) ($spec['brackets'] ?? []);
+    if (empty($brackets)) {
+        return null;
+    }
+    // Pick highest bracket <= gb (or first/highest-rate bracket when gb is below smallest plan)
+    $chosen = $brackets[0];
+    foreach ($brackets as $br) {
+        if ($gb >= (float) $br['vol']) {
+            $chosen = $br;
+        } else {
+            break;
+        }
+    }
+    $raw = $gb * (float) $chosen['rate'];
+    if ($gb >= (float) $chosen['vol'] && $raw < (float) $chosen['price']) {
+        $raw = (float) $chosen['price'];
+    }
+    $price = $roundStep > 0 ? (ceil($raw / $roundStep) * $roundStep) : round($raw, 2);
+    if ($price <= 0) {
+        return null;
+    }
+    return [
+        'price' => (float) $price,
+        'gb' => $gb,
+        'days' => $days,
+        'unit_rate' => round($price / $gb, 2),
+    ];
+}
+
+function ma_reseller_catalog_data(array $user, string $lang): array
+{
+    global $pdo;
+    $tier = ma_require_reseller($user);
+    $panels = [];
+    try {
+        $pSt = $pdo->query("SELECT * FROM marzban_panel ORDER BY name_panel ASC");
+        foreach ($pSt ? ($pSt->fetchAll(PDO::FETCH_ASSOC) ?: []) : [] as $p) {
+            $stRaw = strtolower(trim((string) ($p['status'] ?? 'active')));
+            if (in_array($stRaw, ['deactive', 'disabled', 'off', '0'], true)) {
+                continue;
+            }
+            $pAgent = trim((string) ($p['agent'] ?? 'all'));
+            if ($pAgent !== '' && $pAgent !== 'all' && $pAgent !== $tier) {
+                continue;
+            }
+            $pLang = trim((string) ($p['lang'] ?? 'all'));
+            if ($pLang !== '' && $pLang !== 'all' && !in_array($lang, array_map('trim', explode(',', $pLang)), true)) {
+                continue;
+            }
+            $name = (string) ($p['name_panel'] ?? '');
+            if ($name === '') {
+                continue;
+            }
+            $panels[] = [
+                'name' => $name,
+                'type' => (string) ($p['type'] ?? ''),
+                'cvol' => ma_reseller_custom_spec($p, $user, $lang),
+            ];
+        }
+    } catch (Throwable $e) {
+        error_log('ma_reseller_catalog panels: ' . $e->getMessage());
+    }
+
+    $products = [];
+    try {
+        $prSql = "SELECT code_product, name_product, price_product, Volume_constraint, Service_time, Location
+                  FROM product
+                  WHERE agent = ?
+                    AND (FIND_IN_SET(?, lang) OR lang = 'all' OR lang IS NULL OR lang = '')
+                  ORDER BY CAST(Volume_constraint AS DECIMAL(18,2)) ASC, CAST(Service_time AS UNSIGNED) ASC, CAST(price_product AS DECIMAL(18,2)) ASC";
+        $prSt = $pdo->prepare($prSql);
+        $prSt->execute([$tier, $lang]);
+        $prRows = $prSt->fetchAll(PDO::FETCH_ASSOC) ?: [];
+        if (empty($prRows) && $lang !== 'fa') {
+            $prSt->execute([$tier, 'fa']);
+            $prRows = $prSt->fetchAll(PDO::FETCH_ASSOC) ?: [];
+        }
+        foreach ($prRows as $pr) {
+            $base = (float) ($pr['price_product'] ?? 0);
+            $final = ma_reseller_discount_price($base, $user);
+            $products[] = [
+                'code' => (string) ($pr['code_product'] ?? ''),
+                'name' => (string) ($pr['name_product'] ?? ''),
+                'base_price' => $base,
+                'price' => $final,
+                'volume_gb' => (float) ($pr['Volume_constraint'] ?? 0),
+                'days' => (int) ($pr['Service_time'] ?? 0),
+                'location' => (string) ($pr['Location'] ?? '/all'),
+            ];
+        }
+    } catch (Throwable $e) {
+        error_log('ma_reseller_catalog products: ' . $e->getMessage());
+    }
+
+    return ['panels' => $panels, 'products' => $products];
+}
+
+if ($action === 'reseller_catalog') {
+    $tier = ma_require_reseller($user);
+    ma_json(true, ma_reseller_catalog_data($user, $lang) + [
+        'balance' => (float) ($user['Balance'] ?? 0),
+        'tier' => $tier,
+        'discount_pct' => (float) ($user['pricediscount'] ?? 0),
+    ]);
+}
+
+if ($action === 'reseller_create') {
+    $tier = ma_require_reseller($user);
+    $mode = strtolower(trim((string) ($jsonBody['mode'] ?? 'plan')));
+    if (!in_array($mode, ['plan', 'custom'], true)) {
+        $mode = 'plan';
+    }
+    $qty = (int) ($jsonBody['qty'] ?? 1);
+    if ($qty < 1 || $qty > 50) {
+        ma_json(false, ['error' => 'invalid_qty', 'min' => 1, 'max' => 50], 400);
+    }
+    if ($qty > 1 && function_exists('set_time_limit')) {
+        @set_time_limit(120);
+    }
+    $panelName = trim((string) ($jsonBody['panel'] ?? ''));
+    $codeProduct = trim((string) ($jsonBody['code_product'] ?? ''));
+    $customerNote = trim((string) ($jsonBody['note'] ?? ''));
+    $customSuffix = strtolower(trim((string) ($jsonBody['username'] ?? '')));
+
+    if ($panelName === '') {
+        ma_json(false, ['error' => 'missing_fields'], 400);
+    }
+    if ($customSuffix !== '' && !preg_match('/^[a-z0-9_]{3,20}$/', $customSuffix)) {
+        ma_json(false, ['error' => 'invalid_username'], 400);
+    }
+    if (function_exists('mb_substr')) {
+        $customerNote = mb_substr($customerNote, 0, 80, 'UTF-8');
+    } else {
+        $customerNote = substr($customerNote, 0, 80);
+    }
+
+    $panelRow = select('marzban_panel', '*', 'name_panel', $panelName, 'select');
+    if (!is_array($panelRow) || empty($panelRow['name_panel'])) {
+        ma_json(false, ['error' => 'panel_not_found'], 404);
+    }
+
+    $basePrice = 0.0;
+    $volGb = 0.0;
+    $days = 0;
+    $prodDisplayName = '';
+    $panelCodeProduct = '';
+
+    if ($mode === 'custom') {
+        $reqGb = (int) ($jsonBody['gb'] ?? 0);
+        $spec = ma_reseller_custom_spec($panelRow, $user, $lang);
+        if (!is_array($spec)) {
+            ma_json(false, ['error' => 'custom_unavailable'], 400);
+        }
+        $quote = ma_reseller_custom_quote($spec, $reqGb, $lang);
+        if (!is_array($quote)) {
+            ma_json(false, ['error' => 'invalid_custom_spec'], 400);
+        }
+        $basePrice = (float) ($quote['price'] ?? 0);
+        $volGb = (float) $quote['gb'];
+        $days = 60;
+        $prodDisplayName = $lang === 'fa' ? "حجم دلخواه {$reqGb} گیگ (۶۰ روزه)" : "Custom {$reqGb} GB (60d)";
+        $panelCodeProduct = 'customvolume';
+    } else {
+        if ($codeProduct === '') {
+            ma_json(false, ['error' => 'missing_fields'], 400);
+        }
+        $pSt = $pdo->prepare(
+            "SELECT * FROM product
+             WHERE code_product = ?
+               AND agent = ?
+               AND (Location = ? OR Location = '/all')
+               AND (FIND_IN_SET(?, lang) OR lang = 'all' OR lang IS NULL OR lang = '')
+             LIMIT 1"
+        );
+        $pSt->execute([$codeProduct, $tier, $panelName, $lang]);
+        $product = $pSt->fetch(PDO::FETCH_ASSOC);
+        if (!is_array($product) && $lang !== 'fa') {
+            $pSt->execute([$codeProduct, $tier, $panelName, 'fa']);
+            $product = $pSt->fetch(PDO::FETCH_ASSOC);
+        }
+        if (!is_array($product)) {
+            ma_json(false, ['error' => 'product_not_found'], 404);
+        }
+        $basePrice = (float) ($product['price_product'] ?? 0);
+        $volGb = (float) ($product['Volume_constraint'] ?? 0);
+        $days = (int) ($product['Service_time'] ?? 0);
+        $prodDisplayName = (string) ($product['name_product'] ?? '');
+        $panelCodeProduct = $codeProduct;
+    }
+
+    // Atomic balance check + lock + total deduction BEFORE panel calls (prevents race/double-spend)
+    $unitPrice = 0.0;
+    $totalPrice = 0.0;
+    $newBalance = 0.0;
+    try {
+        $pdo->beginTransaction();
+        $uLock = $pdo->prepare("SELECT Balance, maxbuyagent, pricediscount, agent FROM user WHERE id = ? FOR UPDATE");
+        $uLock->execute([$uid]);
+        $lockedUser = $uLock->fetch(PDO::FETCH_ASSOC);
+        if (!is_array($lockedUser) || !in_array((string) ($lockedUser['agent'] ?? 'f'), ['n', 'n2'], true)) {
+            $pdo->rollBack();
+            ma_json(false, ['error' => 'reseller_only'], 403);
+        }
+        $unitPrice = ma_reseller_discount_price($basePrice, $lockedUser);
+        $totalPrice = $unitPrice * $qty;
+        $curBal = (float) ($lockedUser['Balance'] ?? 0);
+        $creditFloor = ($lockedUser['agent'] === 'n2' && (int) ($lockedUser['maxbuyagent'] ?? 0) > 0)
+            ? -((float) $lockedUser['maxbuyagent'])
+            : 0.0;
+        if (($curBal - $totalPrice) < $creditFloor) {
+            $pdo->rollBack();
+            ma_json(false, [
+                'error' => 'insufficient_balance',
+                'required' => $totalPrice,
+                'unit_price' => $unitPrice,
+                'qty' => $qty,
+                'balance' => $curBal,
+            ], 402);
+        }
+        $upd = $pdo->prepare("UPDATE user SET Balance = Balance - ? WHERE id = ?");
+        $upd->execute([$totalPrice, $uid]);
+        $pdo->commit();
+        $newBalance = $curBal - $totalPrice;
+        if (function_exists('clearSelectCache')) {
+            clearSelectCache('user');
+        }
+    } catch (Throwable $e) {
+        if ($pdo->inTransaction()) {
+            $pdo->rollBack();
+        }
+        error_log('ma_reseller_create lock: ' . $e->getMessage());
+        ma_json(false, ['error' => 'db_error'], 500);
+    }
+
+    // Create 1..qty unified links on VPN panel and refund any failed item automatically
+    $basePrefix = 'rv_' . substr(preg_replace('/\D+/', '', $uid), -4) . '_';
+    $batchTag = $customSuffix !== '' ? $customSuffix : substr(bin2hex(random_bytes(3)), 0, 5);
+    $expireTs = $days > 0 ? strtotime("+{$days} days") : 0;
+    $expireDisp = $expireTs > 0 ? ma_fmt_date($expireTs, $lang) : ($lang === 'fa' ? 'نامحدود' : 'Unlimited');
+    $datac = [
+        'expire' => $expireTs > 0 ? $expireTs : 0,
+        'data_limit' => (int) round($volGb * 1073741824),
+        'from_id' => $uid,
+        'username' => (string) ($user['username'] ?? ''),
+        'type' => 'buyomdh',
+    ];
+
+    $createdItems = [];
+    $failedCount = 0;
+    $mp = new ManagePanel();
+    $notifs = json_encode(['volume' => false, 'time' => false]);
+    $ins = $pdo->prepare("INSERT IGNORE INTO invoice (id_user, id_invoice, username, time_sell, Service_location, name_product, price_product, Volume, Service_time, Status, note, notifctions) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'active', ?, ?)");
+
+    for ($i = 1; $i <= $qty; $i++) {
+        $accUser = $qty === 1
+            ? ($customSuffix !== '' ? ($basePrefix . $customSuffix) : ($basePrefix . substr(bin2hex(random_bytes(3)), 0, 6)))
+            : ($basePrefix . $batchTag . '_' . $i);
+        try {
+            $chk = $mp->DataUser($panelName, $accUser);
+            if (is_array($chk) && !empty($chk['username'])) {
+                $accUser .= '_' . random_int(100, 999);
+            }
+            $out = $mp->createUser($panelName, $panelCodeProduct, $accUser, $datac);
+            if (!is_array($out) || empty($out['username'])) {
+                $failedCount++;
+                continue;
+            }
+        } catch (Throwable $e) {
+            error_log('ma_reseller_create panel #' . $i . ': ' . $e->getMessage());
+            $failedCount++;
+            continue;
+        }
+
+        $invId = bin2hex(random_bytes(4));
+        $nowTs = time();
+        $itemNote = ($qty > 1 && $customerNote !== '') ? ($customerNote . ' #' . $i) : $customerNote;
+        try {
+            $ins->execute([
+                $uid, $invId, $accUser, (string) $nowTs, $panelName,
+                $prodDisplayName, (string) $unitPrice,
+                (string) $volGb, (string) $days, $itemNote, $notifs,
+            ]);
+            if ($mode === 'custom' && function_exists('cvol_mark_invoice')) {
+                cvol_mark_invoice($invId);
+            }
+        } catch (Throwable $e) {
+            error_log('ma_reseller_create invoice #' . $i . ': ' . $e->getMessage());
+        }
+
+        $subUrl = (string) ($out['subscription_url'] ?? '');
+        if ($subUrl === '' && !empty($out['links']) && is_array($out['links'])) {
+            $subUrl = (string) ($out['links'][0] ?? '');
+        }
+        $createdItems[] = [
+            'id_invoice' => $invId,
+            'username' => $accUser,
+            'note' => $itemNote,
+            'product_name' => $prodDisplayName,
+            'location' => $panelName,
+            'volume_gb' => $volGb,
+            'days' => $days,
+            'price' => $unitPrice,
+            'subscription_url' => $subUrl,
+            'expire_date' => $expireDisp,
+        ];
+    }
+
+    if ($failedCount > 0) {
+        $refundAmt = $failedCount * $unitPrice;
+        try {
+            $ref = $pdo->prepare("UPDATE user SET Balance = Balance + ? WHERE id = ?");
+            $ref->execute([$refundAmt, $uid]);
+            $newBalance += $refundAmt;
+            if (function_exists('clearSelectCache')) {
+                clearSelectCache('user');
+            }
+        } catch (Throwable $e) {
+            error_log('ma_reseller_create refund: ' . $e->getMessage());
+        }
+    }
+
+    if (empty($createdItems)) {
+        ma_json(false, ['error' => 'panel_create_failed'], 502);
+    }
+
+    $freshUser = select('user', '*', 'id', $uid, 'select', ['cache' => false]);
+    $resSnap = (is_array($freshUser) && function_exists('rrule_reseller_snapshot')) ? rrule_reseller_snapshot($freshUser) : null;
+    $createdCount = count($createdItems);
+
+    ma_json(true, [
+        'balance' => $newBalance,
+        'qty_requested' => $qty,
+        'qty_created' => $createdCount,
+        'qty_failed' => $failedCount,
+        'unit_price' => $unitPrice,
+        'total_price' => $createdCount * $unitPrice,
+        'total_gb' => round($createdCount * $volGb, 2),
+        'created' => $createdItems[0],
+        'items' => $createdItems,
+        'reseller' => $resSnap ? [
+            'tier' => $resSnap['tier'],
+            'quota_active' => $resSnap['quota_active'],
+            'exempt' => $resSnap['exempt'],
+            'sold_gb' => $resSnap['sold_gb'],
+            'min_gb' => $resSnap['min_gb'],
+            'percent' => $resSnap['percent'],
+            'days_left' => $resSnap['days_left'],
+            'end_date' => ma_fmt_date($resSnap['period_end'], $lang),
+            'status' => $resSnap['status'],
+        ] : null,
+    ]);
+}
+
 // Bootstrap full dashboard payload
 $force = !empty($_GET['refresh']);
 $st = $pdo->prepare("SELECT * FROM invoice
@@ -484,7 +1027,7 @@ foreach ($pst->fetchAll(PDO::FETCH_ASSOC) ?: [] as $p) {
     ];
 }
 
-// Reseller quota snapshot if active reseller
+// Reseller minimum-sales snapshot + discount/credit metadata if active reseller
 $reseller = null;
 if (in_array((string) ($user['agent'] ?? 'f'), ['n', 'n2'], true) && function_exists('rrule_reseller_snapshot')) {
     $snap = rrule_reseller_snapshot($user);
@@ -498,6 +1041,8 @@ if (in_array((string) ($user['agent'] ?? 'f'), ['n', 'n2'], true) && function_ex
         'days_left' => $snap['days_left'],
         'end_date' => ma_fmt_date($snap['period_end'], $lang),
         'status' => $snap['status'],
+        'discount_pct' => (float) ($user['pricediscount'] ?? 0),
+        'credit_limit' => (float) ($user['maxbuyagent'] ?? 0),
     ];
 }
 
