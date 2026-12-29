@@ -15195,14 +15195,15 @@ SMS Forward پرداخت رو با پیامک واقعی بانک تایید م�
     // administrator check: this restarts the live bot.
     $bu_lang = $user['lang'] ?? 'fa';
     sendmessage($from_id, bot_update_caption($bu_lang, $textbotlang), bot_update_keyboard($bu_lang, $textbotlang), 'HTML');
-} elseif ($datain == "botupdatego" && $adminrulecheck['rule'] == "administrator") {
+} elseif (preg_match('/^botupdatego(?::(latest|pr))?$/', (string) $datain, $bu_go_m) && $adminrulecheck['rule'] == "administrator") {
     // deliberately two taps: this restarts the live bot, so the first tap only
     // opens the screen that says what will happen.
     // No keyboard from here on: the work is under way, the root watcher owns
     // this message until it finishes, and a button tapped mid-update could only
     // ask for something that must not happen twice.
     $bu_lang = $user['lang'] ?? 'fa';
-    Editmessagetext($from_id, $message_id, bot_update_request_write($from_id, $message_id, $bu_lang, $textbotlang), null, 'HTML');
+    $bu_ch = $bu_go_m[1] ?? 'latest';
+    Editmessagetext($from_id, $message_id, bot_update_request_write($from_id, $message_id, $bu_lang, $textbotlang, $bu_ch), null, 'HTML');
 } elseif ($datain == "botupdatestatus" && $adminrulecheck['rule'] == "administrator") {
     $bu_lang = $user['lang'] ?? 'fa';
     Editmessagetext($from_id, $message_id, bot_update_caption($bu_lang, $textbotlang), bot_update_keyboard($bu_lang, $textbotlang), 'HTML');

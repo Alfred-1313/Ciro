@@ -842,19 +842,112 @@ github_latest_version() {
     fi
 }
 
-# Choose which source to download.
-# Sets globals: SRC_ZIP_URL, SRC_LABEL
-# There is one source: the current code on master. Release tags used to be an
-# option, and that is exactly what went wrong - the newest tag could sit well
-# behind master, so "latest stable" quietly installed old code. No prompt now.
-# Returns: 0 = chosen (it cannot fail)
+github_pr_version() {
+    local cache="/root/Ciro/pr_version" now at="" v="" body code
+    now=$(date +%s)
+    if [ -f "$cache" ]; then
+        read -r at v < "$cache" 2>/dev/null
+        case "$at" in ''|*[!0-9]*) at=0; v="" ;; esac
+        if [ "${1:-}" != "fresh" ] && [ $((now - at)) -lt 600 ]; then
+            echo "$v"
+            return 0
+        fi
+    fi
+    body=$(curl -fsSL --connect-timeout 3 --max-time 4 "https://raw.githubusercontent.com/${GIT_REPO}/pr/version" 2>/dev/null | tr -d ' \t\r\n')
+    mkdir -p /root/Ciro 2>/dev/null
+    if [[ "$body" =~ ^[0-9][0-9A-Za-z._-]{0,20}$ ]]; then
+        echo "$now $body" > "$cache" 2>/dev/null
+        echo "$body"
+    else
+        echo "$((now - 540)) " > "$cache" 2>/dev/null
+        echo ""
+    fi
+}
+
+# Strict channel allowlist: only "latest" (master) or "pr" (PR pre-release branch).
+_normalize_channel() {
+    case "$(printf '%s' "${1:-}" | tr '[:upper:]' '[:lower:]' | tr -d ' \t\r\n')" in
+        latest|stable|master) echo "latest" ;;
+        pr|prerelease|pre-release) echo "pr" ;;
+        *) echo "" ;;
+    esac
+}
+
+# Read channel from a bot update_request file. Supports both the legacy plain
+# unix timestamp (always -> latest) and JSON {"at":...,"channel":"pr"|"latest"}.
+_read_request_channel() {
+    local file="$1" raw="" ch=""
+    [ -f "$file" ] || { echo "latest"; return 0; }
+    raw=$(head -c 512 "$file" 2>/dev/null)
+    if command -v jq >/dev/null 2>&1 && printf '%s' "$raw" | grep -q '{'; then
+        ch=$(printf '%s' "$raw" | jq -r '.channel // empty' 2>/dev/null)
+    elif printf '%s' "$raw" | grep -q '"channel"'; then
+        ch=$(printf '%s' "$raw" | sed -nE 's/.*"channel"[[:space:]]*:[[:space:]]*"([A-Za-z0-9_-]+)".*/\1/p' | head -n1)
+    elif printf '%s' "$raw" | grep -Eq '^[[:space:]]*channel='; then
+        ch=$(printf '%s' "$raw" | sed -nE 's/^[[:space:]]*channel=([A-Za-z0-9_-]+).*/\1/p' | head -n1)
+    fi
+    ch=$(_normalize_channel "$ch")
+    [ -n "$ch" ] && echo "$ch" || echo "latest"
+}
+
+# Choose which release channel to download.
+# Sets globals: SRC_CHANNEL, SRC_REF, SRC_ZIP_URL, SRC_LABEL
+# Default is always Latest (master). When a PR Release exists on branch `pr`,
+# interactive runs let the admin choose between Latest (default) and PR; CLI
+# runs accept --channel latest|pr and the bot's watcher passes CIRO_CHANNEL.
+# Returns: 0 = chosen, 1 = unavailable, 2 = user chose Back
 choose_source() {
-    local latest
+    local latest pr_ver want="" pick=""
     latest=$(github_latest_version fresh)
-    SRC_ZIP_URL="https://github.com/${GIT_REPO}/archive/refs/heads/master.zip"
-    # named by its number, the way the bot names it
-    SRC_LABEL="Latest"
-    [ -n "$latest" ] && SRC_LABEL="version ${latest}"
+    pr_ver=$(github_pr_version fresh)
+
+    if [ -n "${CIRO_CHANNEL:-}" ]; then
+        want=$(_normalize_channel "$CIRO_CHANNEL")
+        [ -z "$want" ] && want="latest"
+    elif [ -n "${ARG_CHANNEL:-}" ]; then
+        want=$(_normalize_channel "$ARG_CHANNEL")
+        if [ -z "$want" ]; then
+            printf "    ${C_BAD}●${CR} ${C_BAD}Invalid channel '%s' (use 'latest' or 'pr').${CR}\n" "$ARG_CHANNEL"
+            return 1
+        fi
+    elif [ -n "${CIRO_NONINTERACTIVE:-}" ] || [ -z "$pr_ver" ] || [ "$pr_ver" = "$latest" ]; then
+        want="latest"
+    else
+        echo ""
+        _sec "Release channel"
+        printf "    ${C_KEY}1)${CR} Latest ${C_OK}(${latest:-master})${CR} ${C_DIM}— stable (default)${CR}\n"
+        printf "    ${C_KEY}2)${CR} PR Release ${C_WARN}(${pr_ver})${CR} ${C_DIM}— pre-release for testing${CR}\n"
+        printf "    ${C_DIM}0) Back${CR}\n"
+        echo ""
+        printf "  ${C_PROMPT}❯${CR} Select channel ${C_DIM}[1]${CR}: "
+        read -r pick
+        case "$(printf '%s' "$pick" | tr '[:upper:]' '[:lower:]' | tr -d ' \t\r\n')" in
+            ""|1|latest|stable|master) want="latest" ;;
+            2|pr|prerelease|pre-release) want="pr" ;;
+            0|q|b|back) return 2 ;;
+            *)
+                printf "    ${C_BAD}●${CR} ${C_BAD}Invalid choice. Select 1 (Latest) or 2 (PR).${CR}\n"
+                return 1
+                ;;
+        esac
+    fi
+
+    if [ "$want" = "pr" ]; then
+        if [ -z "$pr_ver" ]; then
+            printf "    ${C_BAD}●${CR} ${C_BAD}No active PR Release found on branch 'pr'.${CR}\n"
+            return 1
+        fi
+        SRC_CHANNEL="pr"
+        SRC_REF="pr"
+        SRC_ZIP_URL="https://github.com/${GIT_REPO}/archive/refs/heads/pr.zip"
+        SRC_LABEL="PR Release (${pr_ver})"
+    else
+        SRC_CHANNEL="latest"
+        SRC_REF="master"
+        SRC_ZIP_URL="https://github.com/${GIT_REPO}/archive/refs/heads/master.zip"
+        SRC_LABEL="Latest"
+        [ -n "$latest" ] && SRC_LABEL="version ${latest}"
+    fi
     return 0
 }
 
@@ -902,8 +995,9 @@ version_section() {
 # `Ciro version`: each bot's version and the newest on GitHub, in the same
 # words the dashboard and the bot's update screen use.
 print_version() {
-    local rows="" dir name ver latest any=0 older=0
+    local rows="" dir name ver latest pr_ver any=0 older=0
     latest=$(github_latest_version)
+    pr_ver=$(github_pr_version)
     if [ -f "$BOTS_REGISTRY" ] && command -v jq >/dev/null 2>&1; then
         rows=$(jq -r '.[] | "\(.dir)\t\(.name)"' "$BOTS_REGISTRY" 2>/dev/null)
     fi
@@ -924,11 +1018,14 @@ print_version() {
     done <<< "$rows"
     [ "$any" = 0 ] && _kv "Bot" "${C_DIM}not installed${CR}"
     if [ -z "$latest" ]; then
-        _kv "GitHub" "${C_DIM}could not be reached${CR}"
+        _kv "GitHub (Latest)" "${C_DIM}could not be reached${CR}"
     elif [ "$older" = 1 ]; then
-        _kv "GitHub" "${C_WARN}${latest}${CR} ${C_DIM}· newer than the bot · run${CR} ${C_KEY}Ciro update${CR}"
+        _kv "GitHub (Latest)" "${C_WARN}${latest}${CR} ${C_DIM}· newer than the bot · run${CR} ${C_KEY}Ciro update${CR}"
     else
-        _kv "GitHub" "${C_OK}${latest}${CR} ${C_DIM}· the newest${CR}"
+        _kv "GitHub (Latest)" "${C_OK}${latest}${CR} ${C_DIM}· the newest${CR}"
+    fi
+    if [ -n "$pr_ver" ] && [ "$pr_ver" != "$latest" ]; then
+        _kv "GitHub (PR)" "${C_WARN}${pr_ver}${CR} ${C_DIM}· pre-release · run${CR} ${C_KEY}Ciro update --channel pr${CR}"
     fi
     echo
 }
@@ -3358,6 +3455,7 @@ function install_bot() {
         if [ "$_rc" -ne 0 ]; then sleep 2; show_menu; return 1; fi
         state_set SRC_ZIP_URL "$SRC_ZIP_URL"
         state_set SRC_LABEL "$SRC_LABEL"
+        state_set SRC_REF "${SRC_REF:-master}"
         echo ""
         echo -e "  ${C_DIM}Install target:${CR} ${C_KEY}${SRC_LABEL}${CR}"
         sleep 1
@@ -3857,8 +3955,9 @@ EOF
         # neither file on disk, so fetch them first if still missing.
         if [ ! -f "$BOT_DIR/vendor/autoload.php" ]; then
             if [ ! -f "$BOT_DIR/composer.json" ]; then
-                curl -fsSL -o "$BOT_DIR/composer.json" "https://raw.githubusercontent.com/${GIT_REPO}/master/composer.json" 2>/dev/null
-                curl -fsSL -o "$BOT_DIR/composer.lock" "https://raw.githubusercontent.com/${GIT_REPO}/master/composer.lock" 2>/dev/null
+                local _cref; _cref="$(state_get SRC_REF)"; [ "$_cref" != "pr" ] && _cref="master"
+                curl -fsSL -o "$BOT_DIR/composer.json" "https://raw.githubusercontent.com/${GIT_REPO}/${_cref}/composer.json" 2>/dev/null
+                curl -fsSL -o "$BOT_DIR/composer.lock" "https://raw.githubusercontent.com/${GIT_REPO}/${_cref}/composer.lock" 2>/dev/null
             fi
             run_step "Installing PHP dependencies (composer)" "install_php_deps '$BOT_DIR'" \
                 || { show_step_error; install_pause "Installing PHP dependencies"; }
@@ -4923,14 +5022,16 @@ selfupdate_watch() {
             continue
         fi
         _selfupdate_ctx_load "$dir"
-        _selfupdate_status "$dir" "running" "در حال آپدیت"
+        local req_channel
+        req_channel=$(_read_request_channel "$claimed")
+        _selfupdate_status "$dir" "running" "در حال آپدیت (${req_channel})"
         _selfupdate_progress 0
         # STEP_TOTAL is what turns run_step's counter into a percentage. The
         # update path never set it, because a terminal gets a spinner instead -
         # seven is how many run_step calls update_bot makes, and run_step moves
         # the bar itself, so a step added later is counted without anyone
         # remembering to touch this.
-        ( CIRO_NONINTERACTIVE=1 CIRO_BOT_DIR="$dir" STEP_TOTAL=7 update_bot ) >> /tmp/ciro_selfupdate.log 2>&1
+        ( CIRO_NONINTERACTIVE=1 CIRO_CHANNEL="$req_channel" CIRO_BOT_DIR="$dir" STEP_TOTAL=7 update_bot ) >> /tmp/ciro_selfupdate.log 2>&1
         rc=$?
         rm -f "$claimed"
         # the snapshot this run just took is what the admin would go back to -
@@ -6922,7 +7023,7 @@ function startstop_menu() {
 # ── Command-line argument parsing ────────────────────────────
 # Globals filled from flags (consumed by install/update where relevant)
 ARG_NAME=""     ARG_TOKEN=""   ARG_ADMIN=""    ARG_DOMAIN=""
-ARG_DBUSER=""   ARG_DBPASS=""  ARG_PORT=""     ARG_PMA_PORT=""
+ARG_DBUSER=""   ARG_DBPASS=""  ARG_PORT=""     ARG_PMA_PORT="" ARG_CHANNEL=""
 
 print_usage() {
     cat <<USAGE
@@ -6963,6 +7064,7 @@ print_usage() {
     --pma-port <port>  phpMyAdmin's port (the bot's port, 443, or 1024-65535)
     --db-user <user>   Database user to create
     --db-pass <pass>   Database password (letters, digits, underscore; 6-64)
+    --channel <ch>     Release channel to install/update: latest (default) or pr
     -h, --help         Show this help
 
   Examples:
@@ -7261,6 +7363,15 @@ process_arguments() {
             --pma-port) ARG_PMA_PORT="$2"; shift 2 ;;
             --db-user) ARG_DBUSER="$2";  shift 2 ;;
             --db-pass) ARG_DBPASS="$2";  shift 2 ;;
+            --channel)
+                ARG_CHANNEL=$(_normalize_channel "${2:-}")
+                if [ -z "$ARG_CHANNEL" ]; then
+                    echo -e "\e[91mInvalid --channel value: ${2:-} (expected: latest or pr)\033[0m"
+                    print_usage
+                    exit 1
+                fi
+                shift 2
+                ;;
             -h|--help) print_usage; exit 0 ;;
             *) echo -e "\e[91mUnknown option: $1\033[0m"; print_usage; exit 1 ;;
         esac

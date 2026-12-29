@@ -5004,24 +5004,43 @@ if (!function_exists('bot_update_request_path')) {
     // never for long: a GitHub that does not answer must not slow the screen
     // down, so a failure keeps the last answer (or none) and tries again in a
     // minute. null when it is not known - the screen then says nothing about it.
-    function bot_update_latest_version()
+    // Strict channel allowlist shared with install.sh's selfupdate-watch.
+    function bot_update_normalize_channel($channel)
     {
+        return strtolower(trim((string) $channel)) === 'pr' ? 'pr' : 'latest';
+    }
+    // Which channel the currently installed version belongs to.
+    function bot_update_installed_channel()
+    {
+        $ver = trim((string) @file_get_contents(__DIR__ . '/version'));
+        return ($ver !== '' && stripos($ver, '-pr.') !== false) ? 'pr' : 'latest';
+    }
+    // Fetch a remote version file from a fixed allowlisted branch ("master" or "pr"),
+    // cached ten minutes with a 1-minute retry on failure.
+    function bot_update_remote_version($channel = 'latest')
+    {
+        $ch = bot_update_normalize_channel($channel);
+        $branch = $ch === 'pr' ? 'pr' : 'master';
         $dir = __DIR__ . '/storage';
-        $cache = $dir . '/update_latest.json';
+        $cache = $dir . ($ch === 'pr' ? '/update_pr.json' : '/update_latest.json');
         $c = json_decode((string) @file_get_contents($cache), true);
         $c = is_array($c) ? $c : [];
         if (time() - (int) ($c['at'] ?? 0) < 600) {
             return !empty($c['v']) ? (string) $c['v'] : null;
         }
-        $ch = curl_init('https://raw.githubusercontent.com/Alfred-1313/Ciro/master/version');
-        curl_setopt_array($ch, [CURLOPT_RETURNTRANSFER => true, CURLOPT_TIMEOUT => 4, CURLOPT_CONNECTTIMEOUT => 3, CURLOPT_FOLLOWLOCATION => true]);
-        $body = curl_exec($ch);
-        $code = (int) curl_getinfo($ch, CURLINFO_HTTP_CODE);
-        curl_close($ch);
+        $curl = curl_init("https://raw.githubusercontent.com/Alfred-1313/Ciro/{$branch}/version");
+        curl_setopt_array($curl, [CURLOPT_RETURNTRANSFER => true, CURLOPT_TIMEOUT => 4, CURLOPT_CONNECTTIMEOUT => 3, CURLOPT_FOLLOWLOCATION => true]);
+        $body = curl_exec($curl);
+        $code = (int) curl_getinfo($curl, CURLINFO_HTTP_CODE);
+        curl_close($curl);
         $v = trim((string) $body);
         $ok = $code === 200 && preg_match('/^[0-9][0-9A-Za-z._-]{0,20}$/', $v);
         if (!is_dir($dir)) {
             @mkdir($dir, 0775, true);
+        }
+        if ($code === 404 && $ch === 'pr') {
+            @file_put_contents($cache, json_encode(['v' => null, 'at' => time()]), LOCK_EX);
+            return null;
         }
         @file_put_contents($cache, json_encode([
             'v' => $ok ? $v : ($c['v'] ?? null),
@@ -5030,7 +5049,15 @@ if (!function_exists('bot_update_request_path')) {
         ]), LOCK_EX);
         return $ok ? $v : (!empty($c['v']) ? (string) $c['v'] : null);
     }
-    // true: this is the newest version; false: a newer one exists; null: unknown
+    function bot_update_latest_version()
+    {
+        return bot_update_remote_version('latest');
+    }
+    function bot_update_pr_version()
+    {
+        return bot_update_remote_version('pr');
+    }
+    // true: this is on the latest stable version; false: a newer latest exists; null: unknown
     function bot_update_is_latest()
     {
         $ver = trim((string) @file_get_contents(__DIR__ . '/version'));
@@ -5038,39 +5065,63 @@ if (!function_exists('bot_update_request_path')) {
         if ($ver === '' || $latest === null) {
             return null;
         }
+        if (bot_update_installed_channel() === 'pr') {
+            return false;
+        }
         return version_compare($ver, $latest, '>=');
     }
     function bot_update_caption($lang = 'fa', $textbotlang = null)
     {
         $ver = trim((string) @file_get_contents(__DIR__ . '/version'));
+        $curCh = bot_update_installed_channel();
+        $latestVer = bot_update_latest_version();
+        $prVer = bot_update_pr_version();
+        $hasPr = $prVer !== null && $prVer !== '' && $prVer !== $latestVer;
         $st = bot_update_status();
         $state = (string) ($st['state'] ?? '');
+        $chBadge = $curCh === 'pr'
+            ? bot_update_text($textbotlang, 'channelBadgePr', 'PR Release (آزمایشی)')
+            : bot_update_text($textbotlang, 'channelBadgeLatest', 'Latest (پایدار)');
         $out = bot_update_title_quote(bot_update_text($textbotlang, 'title', '🔄 آپدیت ربات')) . "\n\n";
         $out .= bot_update_text($textbotlang, 'currentVersion', 'نسخه فعلی') . ": <b>"
-            . htmlspecialchars($ver === '' ? '—' : $ver, ENT_QUOTES) . "</b>\n";
+            . htmlspecialchars($ver === '' ? '—' : $ver, ENT_QUOTES) . "</b> (" . htmlspecialchars($chBadge, ENT_QUOTES) . ")\n";
+        if ($latestVer !== null) {
+            $out .= "🟢 " . bot_update_text($textbotlang, 'channelLatestLabel', 'نسخه پایدار (Latest)') . ": <b>"
+                . htmlspecialchars($latestVer, ENT_QUOTES) . "</b>\n";
+        }
+        if ($hasPr) {
+            $out .= "🧪 " . bot_update_text($textbotlang, 'channelPrLabel', 'نسخه آزمایشی (PR Release)') . ": <b>"
+                . htmlspecialchars($prVer, ENT_QUOTES) . "</b>\n";
+        }
         // one moment in time, written in the reader's own calendar
         if (in_array($state, ['done', 'restored'], true) && !empty($st['at'])) {
             $out .= bot_update_text($textbotlang, 'lastUpdate', 'آخرین به‌روزرسانی') . ": <b>"
                 . bot_update_when($st['at'], $lang) . "</b>\n";
         }
         $isLatest = bot_update_is_latest();
-        if ($isLatest === true) {
+        if ($curCh === 'pr') {
+            $out .= "\n🧪 <b>" . bot_update_text($textbotlang, 'onPrTitle', 'روی کانال آزمایشی (PR Release) هستی') . "</b>\n"
+                . bot_update_text($textbotlang, 'onPrText', 'هر زمان خواستی می‌توانی با یک دکمه به نسخه پایدار (Latest) برگردی یا آخرین اصلاحات PR را نصب کنی.')
+                . "\n\n";
+        } elseif ($isLatest === true) {
             $notes = is_file(__DIR__ . '/whatsnew.php') ? require __DIR__ . '/whatsnew.php' : [];
             $notes = is_array($notes) && $notes ? array_values($notes) : [];
             $lastDate = $notes ? (string) (end($notes)['date'] ?? '') : '';
-            $out .= "\n✅ <b>" . bot_update_text($textbotlang, 'latestTitle', 'آخرین نسخه را داری') . "</b>\n"
-                . bot_update_text($textbotlang, 'latestText', 'ربات روی جدیدترین نسخهٔ موجود است و فعلاً چیزی برای آپدیت وجود ندارد.')
+            $out .= "\n✅ <b>" . bot_update_text($textbotlang, 'latestTitle', 'آخرین نسخه پایدار را داری') . "</b>\n"
+                . ($hasPr
+                    ? bot_update_text($textbotlang, 'latestWithPrText', 'ربات روی جدیدترین نسخه پایدار (Latest) است. اگر می‌خواهی نسخه آزمایشی PR را تست کنی، از دکمه پایین انتخابش کن.')
+                    : bot_update_text($textbotlang, 'latestText', 'ربات روی جدیدترین نسخهٔ موجود است و فعلاً چیزی برای آپدیت وجود ندارد.'))
                 . ($lastDate !== '' ? "\n" . bot_update_text($textbotlang, 'latestDate', 'تاریخ آخرین تغییرات') . ": <b>" . htmlspecialchars($lastDate, ENT_QUOTES) . "</b>" : '')
                 . "\n\n";
         } else {
-            if ($isLatest === false) {
+            if ($isLatest === false && $latestVer !== null) {
                 $out .= "🆕 <b>" . bot_update_text($textbotlang, 'newerTitle', 'نسخهٔ جدید آماده است') . ": "
-                    . htmlspecialchars((string) bot_update_latest_version(), ENT_QUOTES) . "</b>\n";
+                    . htmlspecialchars((string) $latestVer, ENT_QUOTES) . "</b>\n";
             }
             $out .= "\n" . bot_update_text(
                 $textbotlang,
                 'intro',
-                'با زدن دکمه پایین، ربات آخرین نسخه را از گیت‌هاب می‌گیرد و خودش را آپدیت می‌کند. دیگر لازم نیست به سرور وصل شوی.'
+                'کانال مورد نظرت (Latest پایدار یا PR آزمایشی) را انتخاب کن تا ربات خودش را از گیت‌هاب آپدیت کند. دیگر لازم نیست به سرور وصل شوی.'
             ) . "\n\n";
         }
         $out .= "<blockquote>" . bot_update_text(
@@ -5089,17 +5140,37 @@ if (!function_exists('bot_update_request_path')) {
     {
         $rows = [];
         if (!bot_update_busy()) {
-            // on the newest version the button is still there - a push that
-            // did not bump the version would otherwise leave no way to take it -
-            // but it no longer pretends there is something to update
-            $latest = bot_update_is_latest() === true;
+            $ver = trim((string) @file_get_contents(__DIR__ . '/version'));
+            $curCh = bot_update_installed_channel();
+            $latestVer = bot_update_latest_version();
+            $prVer = bot_update_pr_version();
+            $hasPr = $prVer !== null && $prVer !== '' && $prVer !== $latestVer;
+            $onLatest = ($curCh === 'latest' && bot_update_is_latest() === true);
+            $latestTag = $latestVer !== null ? " ({$latestVer})" : '';
+            if ($curCh === 'pr') {
+                $latestBtn = bot_update_text($textbotlang, 'switchLatestBtn', '🟢 برگشت به نسخه پایدار Latest') . $latestTag;
+            } elseif ($onLatest) {
+                $latestBtn = bot_update_text($textbotlang, 'reinstallLatestBtn', '🔁 نصب دوباره Latest') . $latestTag;
+            } else {
+                $latestBtn = bot_update_text($textbotlang, 'startLatestBtn', '🚀 آپدیت به Latest') . $latestTag;
+            }
             $rows[] = [[
-                'text' => $latest
-                    ? bot_update_text($textbotlang, 'reinstallBtn', '🔁 نصب دوباره‌ی همین نسخه')
-                    : bot_update_text($textbotlang, 'startBtn', '🚀 شروع آپدیت'),
-                'callback_data' => 'botupdatego',
-                'style' => $latest ? 'success' : 'primary',
+                'text' => $latestBtn,
+                'callback_data' => 'botupdatego:latest',
+                'style' => $onLatest ? 'success' : 'primary',
             ]];
+            if ($hasPr) {
+                $onSamePr = ($curCh === 'pr' && $ver === $prVer);
+                $prBtn = ($onSamePr
+                    ? bot_update_text($textbotlang, 'reinstallPrBtn', '🔁 نصب دوباره PR Release')
+                    : bot_update_text($textbotlang, 'startPrBtn', '🧪 نصب / آپدیت به PR Release'))
+                    . " ({$prVer})";
+                $rows[] = [[
+                    'text' => $prBtn,
+                    'callback_data' => 'botupdatego:pr',
+                    'style' => $onSamePr ? 'success' : 'primary',
+                ]];
+            }
         }
         // Red, because it throws away the version that is running right now.
         // On its own: which snapshot it would restore is named on the screen it
@@ -5176,16 +5247,21 @@ if (!function_exists('bot_update_request_path')) {
             '<blockquote>تا پایان کار، ربات ممکن است چند لحظه جواب ندهد. همین پیام خودش به‌روز می‌شود.</blockquote>'
         );
     }
-    function bot_update_request_write($from_id, $message_id, $lang, $textbotlang)
+    function bot_update_request_write($from_id, $message_id, $lang, $textbotlang, $channel = 'latest')
     {
         if (bot_update_busy()) {
             return bot_update_text($textbotlang, 'alreadyBusy', '⏳ همین الان یک کار در جریان است - تا تمام شدنش صبر کن.');
+        }
+        $ch = bot_update_normalize_channel($channel);
+        if ($ch === 'pr' && bot_update_pr_version() === null) {
+            return bot_update_text($textbotlang, 'prNotAvailable', '❌ در حال حاضر هیچ نسخه آزمایشی (PR Release) فعالی منتشر نشده است.');
         }
         // context first: the watcher can pick the request up within the second,
         // and a request that arrives without it would run the whole update
         // behind a message that never moves
         bot_update_ctx_write($from_id, $message_id, $lang, $textbotlang, 'update');
-        if (@file_put_contents(bot_update_request_path(), (string) time()) === false) {
+        $payload = json_encode(['at' => time(), 'channel' => $ch], JSON_UNESCAPED_UNICODE);
+        if (@file_put_contents(bot_update_request_path(), $payload) === false) {
             return bot_update_text(
                 $textbotlang,
                 'writeFailed',
@@ -5208,6 +5284,7 @@ if (!function_exists('bot_update_request_path')) {
         $t = languagechange(null, $lang);
         // the answer kept from before the update would still say a newer one exists
         @unlink(__DIR__ . '/storage/update_latest.json');
+        @unlink(__DIR__ . '/storage/update_pr.json');
         $cap = bot_update_caption($lang, $t);
         if ($ok) {
             $backup = trim((string) $backup);
