@@ -229,7 +229,7 @@ _link_ciro() {
 # The one place the project's GitHub repository is named: the script's own
 # self-update, the version check and every download of the bot (install,
 # `Ciro update` and the bot's 🔄 /update) all read it from here.
-GIT_REPO="itsimyasi/Ciro"
+GIT_REPO="Alfred-1313/Ciro"
 
 # Self-update: every run, fetch the latest script from GitHub, validate it,
 # install it to /root/install.sh, link it into /usr/local/bin, and re-exec.
